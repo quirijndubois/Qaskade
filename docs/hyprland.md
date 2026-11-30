@@ -45,6 +45,7 @@ Programs started on login:
 | `kitty` | Terminal with hyfetch on launch |
 | `quickshell` | The Qaskade shell itself |
 | `solaar --window=hide` | Logitech peripheral manager (hidden) |
+| `librepods --hide` | AirPods manager (hidden); the bar reads per-pod battery from it |
 | `hypridle` | Idle/sleep management |
 | `awww-daemon` | Wallpaper transition daemon |
 | `wl-paste --watch cliphist store` | Clipboard history collection |
@@ -63,11 +64,11 @@ Programs started on login:
 
 ### Window Rules
 
-Client maximize requests are ignored, and no app may inhibit idle:
+Client maximize requests are ignored, and a window inhibits idle only while it is fullscreen:
 
 ```lua
 hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, suppress_event = "maximize" })
-hl.window_rule({ match = { class = ".*" }, idle_inhibit = "none" })
+hl.window_rule({ match = { class = ".*" }, idle_inhibit = "fullscreen" })
 ```
 
 The settings overlay needs no rule - it is part of the bar's layer surface, not a window.

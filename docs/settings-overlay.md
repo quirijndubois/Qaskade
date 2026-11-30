@@ -45,7 +45,8 @@ The setting is persisted to `~/.config/quickshell/vim-binds`.
 | Wallpaper tags | Appearance → Wallpaper tags | Category size, tag hints, Ollama models, retagging, thumbnails |
 | Arrangement | System → Arrangement & workspaces (only with more than one monitor) | Place monitors beside each other and assign workspaces to them |
 | System | Main → System | **Displays** - per-monitor scale, enable/disable, arrangement; **Mouse** - pointer speed, natural scrolling, scroll speed; **Touchpad** (only when one is detected) - natural scrolling, scroll speed; **Windows** - tiling layout, blur; **Shell** - bar text size, Vim keys |
-| Bluetooth | Main → bluetooth | Pair, connect, disconnect devices |
+| Bluetooth | Main → bluetooth | Power, discovery and visibility toggles; **My devices** with connection state and battery; **Nearby** devices found while the page is open. Enter pairs / connects / disconnects, `R` toggles searching, `Del` forgets a device, `→` (or the chevron) opens the device page |
+| Bluetooth device | Bluetooth → `→` on a paired device | Battery meters (per pod and case for AirPods via librepods), connect/disconnect, use as audio output, audio profile (high fidelity vs headset with microphone, per codec), connect automatically (trusted), block, forget |
 | WiFi | Main → wifi | Scan, connect, disconnect, and forget networks |
 | Clipboard | Main → clipboard | Browse and re-copy clipboard history entries |
 | Apps | Main → apps | Browse and launch `.desktop` applications |
@@ -80,7 +81,9 @@ property var navStack: []
 
 Navigating to a sub-page pushes the current page onto `navStack`. Escape pops it. This allows multi-level navigation (e.g. main → appearance → palette).
 
-`onPageChanged` triggers side effects: loading Bluetooth devices, refreshing clipboard, querying monitors, etc.
+`onPageChanged` triggers side effects: refreshing clipboard, querying monitors, etc.
+
+The Bluetooth page reads `Quickshell.Bluetooth` directly. `btItems` is rebuilt from the adapter's device list (paired sorted by name, nearby in discovery order so rows don't jump), and `onBtItemsChanged` keeps the selection on the same device. Discovery starts when the page opens and stops when it closes, unless something else had already started it. Pairing a device trusts and connects it once `paired` flips. The device page (`bt_device`, a level-2 page) gets audio profiles from `pactl -f json list cards` (the `bluez_card.<MAC>` card) and sets them with `pactl set-card-profile`; the output row finds the device's PipeWire sink by MAC and sets `Pipewire.preferredDefaultAudioSink`. There is no BlueZ agent, so devices that need a PIN or passkey confirmation fail to pair here; use `bluetoothctl` or `blueman-manager` for those.
 
 ### Fuzzy Search
 

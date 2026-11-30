@@ -15,6 +15,8 @@ Item {
     readonly property int shoulder: 8
     // Hide without collapsing, e.g. while the center notch grows over this one.
     property bool suppressed: false
+    // Jump to new sizes instead of animating, e.g. while out of sight
+    property bool instant: false
     readonly property real cornerRadius: Math.min(Math.round(height * 0.45), 28)
 
     default property alias content: inner.data
@@ -45,6 +47,10 @@ Item {
 
     function _animate(anim, from, to) {
         anim.stop()
+        if (instant) {
+            root[anim.property] = to
+            return
+        }
         const grow = to > from
         anim.easing.type = grow ? Easing.OutBack : Easing.OutQuint
         anim.duration = grow ? 420 : 340

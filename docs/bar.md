@@ -90,6 +90,8 @@ mask: Region {
 
 Each bar `PanelWindow` computes a `centerMode`: `settings` or `wallpaper` (only on the host monitor), then `osd`, `clipboard`, `notification`, and finally `modules`. The center `Island` takes its `contentWidth` / `contentHeight` from the mode, and animates both with a slight `OutBack` overshoot. Every view is a `NotchView` that fades in as the notch grows and fades out quickly as it shrinks.
 
+The bar normally sits on the `Top` layer, which a fullscreen window covers. Each panel tracks `fullscreenHere`: a Hyprland toplevel on this monitor's active workspace whose foreign-toplevel handle (`wayland.fullscreen`) is fullscreen. Maximized windows don't count. On such a monitor the left and right notches are suppressed, and the center notch waits above the screen edge (`hideP` = 1, `y = -(height + 4) * hideP`). While it's out of sight, `Island.instant` makes it jump to new sizes instead of animating. When the OSD, settings or wallpaper picker opens there (`fsOverlay`), the panel switches `WlrLayershell.layer` to `Overlay`, and the notch, already at full size, slides down from the top (320 ms, `OutCubic`). When it closes, `heldMode` keeps the closing view in the notch while it slides back up (240 ms, `InCubic`). After 300 ms the panel drops back to `Top`, and the notch returns to the modules.
+
 `SettingsWindow` and `WallpaperPicker` exist once in `shell.qml` and are moved into the host monitor's notch with a `Binding` on `parent`.
 
 ### BarHover Singleton

@@ -280,23 +280,6 @@ Item {
                         }
                     }
 
-                    // Inside the sheet the desktop is blurred right away, and darkens
-                    // toward the palette base as it grows so text stays legible.
-                    MultiEffect {
-                        anchors.fill: parent
-                        source: blurLayer
-                        maskEnabled: true
-                        maskSource: sheetMask
-                    }
-
-                    MultiEffect {
-                        anchors.fill: parent
-                        source: tintLayer
-                        maskEnabled: true
-                        maskSource: sheetMask
-                        opacity: (lockRoot.backdropSource ? 0.45 : 1.0) * surface.reveal
-                    }
-
                     Item {
                         id: dimLayer
                         anchors.fill: parent
@@ -305,13 +288,35 @@ Item {
                         Rectangle { anchors.fill: parent; color: "black" }
                     }
 
-                    // Slowly darkens the background (not the clock or sign-in) to 20%
-                    MultiEffect {
+                    Item {
                         anchors.fill: parent
-                        source: dimLayer
-                        maskEnabled: true
-                        maskSource: sheetMask
-                        opacity: 0.8 * surface.dim
+
+                        // Inside the sheet the desktop is blurred. The base tint starts opaque
+                        // so the sheet matches the solid notch, then thins as it grows until
+                        // the blur shows through (and thickens again when shrinking back).
+                        MultiEffect {
+                            anchors.fill: parent
+                            source: blurLayer
+                            maskEnabled: true
+                            maskSource: sheetMask
+                        }
+
+                        MultiEffect {
+                            anchors.fill: parent
+                            source: tintLayer
+                            maskEnabled: true
+                            maskSource: sheetMask
+                            opacity: lockRoot.backdropSource ? 1 - 0.55 * surface.reveal : 1
+                        }
+
+                        // Slowly darkens the background (not the clock or sign-in) to 20%
+                        MultiEffect {
+                            anchors.fill: parent
+                            source: dimLayer
+                            maskEnabled: true
+                            maskSource: sheetMask
+                            opacity: 0.8 * surface.dim
+                        }
                     }
 
                     // ── Content wrapper — enter/exit animations ────────────
@@ -509,6 +514,57 @@ Item {
                                 }
                             }
                         }
+                    }
+
+                    // The notch as it looked when locking, faded in at the sheet's top as
+                    // it nears the notch, so the notch's other modules are already in place
+                    // when the real bar takes over on unlock (and fade out on lock).
+                    Item {
+                        readonly property rect r: surface.notch ? surface.notch.rect : Qt.rect(0, 0, 0, 0)
+                        visible: surface.animated && opacity > 0
+                        opacity: 1 - Math.min(1, surface.reveal / 0.15)
+                        x: r.x; y: r.y; width: r.width; height: r.height
+
+                        ShaderEffectSource {
+                            id: notchCrop
+                            anchors.fill: parent
+                            sourceItem: snapshot
+                            sourceRect: parent.r
+                            visible: false
+                        }
+
+                        // Cut to the notch's rounded bottom corners, so no desktop shows
+                        // at the corners inside the solid sheet
+                        Item {
+                            id: notchShape
+                            anchors.fill: parent
+                            visible: false
+                            layer.enabled: true
+                            Rectangle {
+                                anchors.fill: parent
+                                bottomLeftRadius: surface.notch ? surface.notch.radius : 0
+                                bottomRightRadius: bottomLeftRadius
+                            }
+                        }
+
+                        MultiEffect {
+                            anchors.fill: parent
+                            source: notchCrop
+                            maskEnabled: true
+                            maskSource: notchShape
+                        }
+                    }
+
+                    // Covers the snapshot's bar clock, which may show an older time, so it
+                    // can't ghost under bigClock in the faded-in notch.
+                    Rectangle {
+                        readonly property var r: bigClock.fromRect
+                        visible: !!r && surface.reveal < 0.15
+                        x: r ? r.x - 3 : 0
+                        y: r ? r.y - 2 : 0
+                        width: r ? r.width + 6 : 0
+                        height: r ? r.height + 4 : 0
+                        color: Theme.base
                     }
 
                     // The bar clock grows into the big clock as the sheet expands,

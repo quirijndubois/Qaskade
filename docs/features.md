@@ -8,7 +8,7 @@ title: Features
 ## Custom Quickshell Panel
 
 - **Modular bar** - workspaces, clock, battery, CPU (per-core), GPU (NVIDIA), memory, audio, network, Bluetooth, MPRIS music player, system tray, and sleep inhibit - each independently toggleable
-- **Hover popups** - every module shows rich info on hover (CPU per-core chart + top processes, GPU utilization + VRAM, memory bar + top processes, per-app audio sliders, battery time remaining, music controls with seek bar, network IP/SSID, Bluetooth device list)
+- **Hover popups** - every module shows rich info on hover (CPU per-core chart + top processes, GPU utilization + VRAM, memory bar + top processes, per-app audio sliders, battery time remaining, music controls with seek bar, network IP/SSID, Bluetooth devices with battery and click-to-connect)
 - **Notification center** - incoming notifications appear briefly in the center notch. Hover it for the 5 most recent notifications with per-item dismiss and clear-all. Full history in settings.
 - **MPRIS music visualization** - animated bars when music plays; the popup shows album art, a seek bar and transport controls
 - **System tray** - any StatusNotifierItem app
@@ -40,7 +40,7 @@ title: Features
 - **Monitor layout** - configure position, scale, enable/disable monitors, assign workspaces
 - **Wallpaper manager** - browse and apply images with smooth transitions (fade, slide, wipe, wave, grow), per-monitor
 - **App launcher** - browse `.desktop` entries with icons
-- **Bluetooth manager** - pair, connect, disconnect devices from settings
+- **Bluetooth manager** - power, discovery and visibility toggles; scan for, pair, connect, disconnect and forget devices; battery levels
 - **WiFi manager** - scan networks, connect with password entry, disconnect, and forget saved networks
 - **Clipboard history** - browse and re-copy entries via `cliphist`; searchable from fuzzy finder
 - **System settings** - live configuration via `hyprctl` and persistent `user-settings.lua`

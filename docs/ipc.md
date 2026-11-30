@@ -36,6 +36,7 @@ IpcHandler { target: "settings"
     function toggle()    { root.settingsOpen = !root.settingsOpen }
     function open()      { root.settingsOpen = true }
     function openApps()  { root.requestedPage = "apps"; root.settingsOpen = true }
+    function openBluetooth() { settingsWindow.navigate("bluetooth"); root.settingsOpen = true }
     function close()     { root.settingsOpen = false }
 }
 

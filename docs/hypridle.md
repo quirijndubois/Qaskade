@@ -18,6 +18,10 @@ Hypridle manages idle timeouts - turning off displays and locking the session af
 | 5 minutes | Displays off, keyboard backlight disabled |
 | ~17 minutes | Screen locked |
 
+### Fullscreen Windows
+
+While any window is fullscreen, the idle timers are paused: the displays stay on and the session doesn't auto-lock. This comes from the `idle_inhibit = "fullscreen"` window rule in `hypr/conf/rules.lua`. Inhibit requests over D-Bus and systemd are still ignored (`ignore_dbus_inhibit` / `ignore_systemd_inhibit` in `hypridle.conf`).
+
 ### Sleep / Resume
 
 When the system sleeps (e.g. laptop lid close), the screen locks immediately before sleep and the keyboard backlight re-enables on wake.

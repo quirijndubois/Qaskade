@@ -19,7 +19,7 @@ Because the code runs from `~/.config`, the QML and scripts reference `$HOME/.co
 ## Quickshell architecture
 
 - **`quickshell/shell.qml`** is the root `ShellRoot`. It owns global state (`settingsOpen`, `barVisible`, `sessionLocked`, `wallpaperPickerOpen`), instantiates the windows, runs background `Process`es (clipboard watcher, awww-daemon watchdog), and builds the bar per screen through `Variants`. It also exposes every `IpcHandler` target (`settings`, `clipboard`, `lock`, `statusbar`, `theme`, `osd`, `wallpaper`). Hyprland keybinds and the scripts call these with `qs ipc -c default call <target> <fn>`. If you rename or add an IPC function, check `hypr/conf/keybindings.lua` and `quickshell/scripts/` for callers.
-- **Singletons** (`pragma Singleton`, registered in `quickshell/qmldir`) are `Theme`, `Notifications`, `OsdState`, `BarHover` and `InhibitState`. Each subdirectory (`modules/`, `windows/`) has its own `qmldir`. A new QML type must be registered there.
+- **Singletons** (`pragma Singleton`, registered in `quickshell/qmldir`) are `Theme`, `Notifications`, `OsdState`, `BarHover`, `InhibitState` and `LibrePods`. Each subdirectory (`modules/`, `windows/`) has its own `qmldir`. A new QML type must be registered there.
 - **`Theme.qml`** is the central config and state singleton:
   - It holds the palettes. `applyPalette(name)` is a big if-chain over the built-in palettes, each with 11 colors. The colors animate through `Behavior`s, and `_target` holds the final values that are pushed to external apps so they never see animation frames.
   - It holds the design tokens (fonts, type scale, radii, `hairline`/`hover`/`selected`/`track` overlays, `icons` glyph map) and the bar module positions (`showClock`, … each `left`/`center`/`right`/`disabled`). There is one bar design; don't reintroduce design variants.
@@ -35,7 +35,8 @@ Because the code runs from `~/.config`, the QML and scripts reference `$HOME/.co
   - `auto-tag-wallpaper.py` tags wallpapers through a local Ollama model.
   - `gen-thumbs.sh` maintains the wallpaper thumbnail cache.
   - `list_apps.py` supplies the app launcher.
-  - `tray-no-activate.sh` lists tray items without an SNI `Activate` method, whose left click opens their menu instead.
+  - `librepods-battery.sh` reads per-pod AirPods battery from librepods' tray tooltip (it has no other API) for the `LibrePods` singleton.
+  - `tray-appindicators.sh` lists AppIndicator tray items (Steam, Solaar, …), whose left click launches the app's desktop entry to raise its window.
 
 ## Hyprland config
 

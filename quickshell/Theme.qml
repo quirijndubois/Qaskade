@@ -57,11 +57,43 @@ Singleton {
 
     function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
 
+    // Glyph name for a BlueZ device icon ("audio-headset", "input-mouse", …).
+    function deviceIcon(bluezIcon) {
+        const i = bluezIcon || ""
+        if (i === "audio-headset") return "headset"
+        if (i.startsWith("audio-head")) return "headphones"
+        if (i.startsWith("audio")) return "speaker"
+        if (i === "input-mouse" || i === "input-tablet") return "mouse"
+        if (i === "input-keyboard") return "keyboard"
+        if (i === "input-gaming") return "gamepad"
+        if (i.startsWith("phone")) return "cellphone"
+        if (i === "computer") return "laptop"
+        if (i.startsWith("video")) return "monitor"
+        if (i === "printer") return "printer"
+        if (i.includes("watch")) return "watch"
+        return "bluetooth"
+    }
+
     // Monochrome Nerd Font (Material Design) glyphs used across the shell.
     readonly property var icons: ({
         bluetooth:          "\u{F00AF}",
         bluetoothConnected: "\u{F00B1}",
         bluetoothOff:       "\u{F00B2}",
+        bluetoothSettings:  "\u{F00B3}",
+        headphones:         "\u{F02CB}",
+        headset:            "\u{F02CE}",
+        mouse:              "\u{F037D}",
+        keyboard:           "\u{F030C}",
+        gamepad:            "\u{F0297}",
+        cellphone:          "\u{F011C}",
+        laptop:             "\u{F0322}",
+        watch:              "\u{F0589}",
+        printer:            "\u{F042A}",
+        radar:              "\u{F0437}",
+        eye:                "\u{F0208}",
+        shieldCheck:        "\u{F0565}",
+        trash:              "\u{F0A7A}",
+        battery:            "\u{F0079}",
         ethernet:           "\u{F0200}",
         wifiOff:            "\u{F05AA}",
         volumeHigh:         "\u{F057E}",

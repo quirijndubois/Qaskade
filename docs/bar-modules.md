@@ -81,11 +81,15 @@ Each bar has a different frequency and offset to avoid lockstep movement. Seek p
 
 ## Bluetooth (`BluetoothModule.qml`)
 
-**User:** A Bluetooth glyph: dim when off, a "connected" variant when a device is connected. Hover to see connected device names and an on/off switch. Click opens `blueman-manager`.
+**User:** A Bluetooth glyph: dim when off, a "connected" variant when a device is connected. Hover for an on/off switch and your paired devices (connected first, with battery level when the device reports it). Click a device to connect or disconnect it. Clicking the bar glyph, or "Bluetooth settings" in the popup, opens **Settings → Bluetooth** for scanning, pairing and forgetting devices.
 
-**Internals:** Uses Quickshell's native `Quickshell.Bluetooth` binding - no shell commands. `Bluetooth.defaultAdapter` exposes the adapter state and device list. Connected device count is maintained by a `Repeater` over `defaultAdapter.devices`, watching each device's `connected` property with `onConnChanged`. `refreshCount()` is called whenever any device's connection state changes.
+**Internals:** Uses Quickshell's native `Quickshell.Bluetooth` binding - no shell commands. `paired` is a binding over `Bluetooth.defaultAdapter.devices.values` filtered on `paired || connected`; because the binding reads each device's properties, it re-evaluates on any connection change. Device glyphs come from `Theme.deviceIcon()`, which maps BlueZ icon names (`audio-headset`, `input-mouse`, …) to `Theme.icons`. The toggle sets `defaultAdapter.enabled`; device rows call `connect()` / `disconnect()`. The settings link calls `settings openBluetooth` over IPC.
 
-Toggle in the popup sets `Bluetooth.defaultAdapter.enabled` directly.
+`shell.qml` runs an `Instantiator` over the adapter's devices and sends a `notify-send` warning once when a connected device drops to 15% battery.
+
+**AirPods:** while [librepods](https://github.com/librepods-org/librepods) is running (autostarted with `--hide`), the popup and settings show left, right and case levels for connected AirPods / Beats (`L 85% · R 90% · C 40%`). librepods has no API, so `scripts/librepods-battery.sh` reads its StatusNotifierItem tooltip (`Battery Status: Left: N%, Right: N%, Case: N%`, or `Headset: N%` for AirPods Max) off the session bus. The `LibrePods` singleton polls it every 20 s (and on opening the Bluetooth pages), treats 0 as "unknown", and warns once at 15%. librepods doesn't report charging state, so neither does the shell.
+
+Other battery levels come from BlueZ's `Battery1` interface. Headphones report theirs through PipeWire, which needs BlueZ experimental features: set `Experimental = true` under `[General]` in `/etc/bluetooth/main.conf` and restart `bluetooth.service`.
 
 ---
 
@@ -123,9 +127,9 @@ When `enabled` is true, the compositor is notified via the protocol and suppress
 
 ## System Tray (`TrayModule.qml`)
 
-**User:** Shows 16×16 icons for any `StatusNotifierItem` application. The tray is always the rightmost module in its notch. Left-click activates the item (items that can't be activated open their menu instead, e.g. Steam and many Electron apps), middle-click runs its secondary action, right-click opens its menu below the bar, and scrolling is passed to the item. Hover to see the item's tooltip. Items that need attention get a pulsing accent dot.
+**User:** Shows 16×16 icons for any `StatusNotifierItem` application. The tray is always the rightmost module in its notch. Left-click activates the item. For AppIndicator items such as Steam and Solaar it opens the app's main window instead, middle-click runs its secondary action, right-click opens its menu below the bar, and scrolling is passed to the item. Hover to see the item's tooltip. Items that need attention get a pulsing accent dot.
 
-**Internals:** Uses Quickshell's `SystemTray.items` model. Some items, such as Steam's Ayatana indicator, have no `Activate` method and don't set `ItemIsMenu` either, and Quickshell can't tell them apart. So whenever the item set changes, `scripts/tray-no-activate.sh` lists the registered items over D-Bus (`busctl`), introspects each one, and prints the Ids that lack `Activate`. Left click opens the menu for those, the same fallback KDE uses. The tricky part is icon resolution - Qt's `image://icon/` provider is unreliable for tray icons, so `TrayModule` implements a manual fallback chain:
+**Internals:** Uses Quickshell's `SystemTray.items` model, filtered through a `ScriptModel` to drop the Ids in `hiddenIds` (`librepods`, which only runs so the Bluetooth module can read AirPods battery). Items built on (Ayatana) AppIndicator, such as Steam and Solaar, never pass `Activate` on to the app (Steam's doesn't even implement it), and Quickshell can't tell them apart. So whenever the item set changes, `scripts/tray-appindicators.sh` lists the registered items over D-Bus (`busctl`) and prints the Ids of those under `/org/ayatana/NotificationItem/`. Left click on those launches the app's desktop entry (looked up by Id, by Id without `indicator-`, then by title through `DesktopEntries`). Single-instance apps respond by raising their running window. If no entry is found, the menu opens instead. The tray touches `DesktopEntries.applications` at startup because Quickshell only scans desktop files on first use. The tricky part is icon resolution - Qt's `image://icon/` provider is unreliable for tray icons, so `TrayModule` implements a manual fallback chain:
 
 1. Absolute path (`/...`) → `file://` URL
 2. `file://` URL → used directly

@@ -2,6 +2,7 @@
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Quickshell.Bluetooth
 import Quickshell.Wayland
 import Quickshell.Services.Notifications
 import QtQuick
@@ -38,6 +39,7 @@ ShellRoot {
         function openApps()    { settingsWindow.navigate("apps"); root.settingsOpen = true }
         function openSearch()  { settingsWindow.navigate("search"); root.settingsOpen = true }
         function openEmoji()   { settingsWindow.navigate("emoji"); root.settingsOpen = true }
+        function openBluetooth() { settingsWindow.navigate("bluetooth"); root.settingsOpen = true }
         function close()       { root.settingsOpen = false }
     }
 
@@ -97,6 +99,17 @@ ShellRoot {
     LockScreen {
         id: lockScreen
         onLockReleased: root.sessionLocked = false
+    }
+
+    // Warns once when a connected Bluetooth device drops to 15% battery.
+    Instantiator {
+        model: Bluetooth.defaultAdapter ? Bluetooth.defaultAdapter.devices : null
+        delegate: QtObject {
+            required property var modelData
+            readonly property bool low: modelData.connected && modelData.batteryAvailable && modelData.battery <= 0.15
+            onLowChanged: if (low) Quickshell.execDetached(["notify-send", "-a", "Bluetooth", "-i", "battery-caution",
+                modelData.name + " battery low", Math.round(modelData.battery * 100) + "% remaining"])
+        }
     }
 
     Process {
@@ -211,6 +224,40 @@ ShellRoot {
                                                    : barStrip.notifActive ? "notification"
                                                    : "modules"
 
+                // ── Over fullscreen apps ──────────────────────────────
+                // A fullscreen window covers the Top layer, so while the OSD,
+                // settings or wallpaper picker shows on a monitor with one, the
+                // bar moves to the Overlay layer. Only the center notch shows
+                // there: it drops in from above the screen edge at full size
+                // and slides back up when done. Maximized windows don't count;
+                // they leave the bar visible anyway.
+                readonly property bool fullscreenHere: !!hyprMonitor && Hyprland.toplevels.values.some(t =>
+                    t.wayland && t.wayland.fullscreen && t.monitor === hyprMonitor && t.workspace && t.workspace.active)
+                function isOverlayMode(m) { return m === "osd" || m === "settings" || m === "wallpaper" }
+                readonly property bool fsOverlay: fullscreenHere && isOverlayMode(centerMode)
+                // The overlay mode to keep showing while the notch slides away
+                property string heldMode: ""
+                property string lastOverlayMode: ""
+                onCenterModeChanged: if (isOverlayMode(centerMode)) lastOverlayMode = centerMode
+                property bool overlayLayer: false
+                onFsOverlayChanged: {
+                    if (fsOverlay) {
+                        overlayDropTimer.stop()
+                        heldMode = ""
+                        overlayLayer = true
+                    } else if (overlayLayer) {
+                        heldMode = lastOverlayMode
+                        overlayDropTimer.restart()
+                    }
+                }
+                // Outlasts the slide-out, then the bar drops back under the window
+                Timer {
+                    id: overlayDropTimer
+                    interval: 300
+                    onTriggered: { panel.overlayLayer = false; panel.heldMode = "" }
+                }
+                WlrLayershell.layer: overlayLayer ? WlrLayer.Overlay : WlrLayer.Top
+
                 // Keyboard input goes to whichever large panel is open here.
                 WlrLayershell.keyboardFocus: panelMode !== "" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
@@ -287,7 +334,7 @@ ShellRoot {
                         anchors.left: parent.left
                         anchors.leftMargin: Theme.gapsOut + shoulder
                         contentWidth: leftRow.implicitWidth
-                        suppressed: panel.centerMode === "wallpaper"
+                        suppressed: panel.centerMode === "wallpaper" || panel.fullscreenHere
 
                         BarRow {
                             id: leftRow
@@ -304,7 +351,25 @@ ShellRoot {
                         anchors.horizontalCenter: parent.horizontalCenter
                         z: 1
 
-                        readonly property string mode: panel.centerMode
+                        readonly property string mode: panel.heldMode !== "" ? panel.heldMode : panel.centerMode
+
+                        // Over a fullscreen window the notch waits above the screen
+                        // edge and drops in for overlay modes. While it's out of
+                        // sight it jumps straight to its new size, so it arrives
+                        // already sized instead of growing on the way down.
+                        readonly property bool fsHidden: panel.fullscreenHere && !panel.fsOverlay
+                        // 0 = in place, 1 = fully above the screen edge. Scaled by the
+                        // current height, so a resize while hidden stays out of sight.
+                        property real hideP: fsHidden ? 1 : 0
+                        Behavior on hideP {
+                            enabled: panel.fullscreenHere
+                            NumberAnimation {
+                                duration: centerIsland.fsHidden ? 240 : 320
+                                easing.type: centerIsland.fsHidden ? Easing.InCubic : Easing.OutCubic
+                            }
+                        }
+                        y: -(height + 4) * hideP
+                        instant: panel.fullscreenHere && hideP >= 1
                         readonly property int osdWidth: 260
                         readonly property real wallpaperWidth: Math.min(panel.width - 2 * (Theme.gapsOut + shoulder + padding), 1240)
 
@@ -494,7 +559,7 @@ ShellRoot {
                         anchors.right: parent.right
                         anchors.rightMargin: Theme.gapsOut + shoulder
                         contentWidth: rightRow.implicitWidth
-                        suppressed: panel.centerMode === "wallpaper"
+                        suppressed: panel.centerMode === "wallpaper" || panel.fullscreenHere
 
                         BarRow {
                             id: rightRow

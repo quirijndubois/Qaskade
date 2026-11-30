@@ -1,6 +1,8 @@
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Bluetooth
+import Quickshell.Services.Pipewire
 import Quickshell.Services.Notifications
 import QtQuick
 import "../"
@@ -48,7 +50,70 @@ Item {
         }
     }
     property var appsList: []
-    property var bluetoothDevices: []
+    readonly property var btAdapter: Bluetooth.defaultAdapter
+    readonly property bool btEnabled: btAdapter ? btAdapter.enabled : false
+    readonly property bool btScanning: btAdapter ? btAdapter.discovering : false
+    // Known devices sorted by name, then unnamed-filtered nearby ones in the
+    // order they were found, so rows don't jump around while scanning.
+    readonly property var btPaired: btAdapter
+        ? btAdapter.devices.values.filter(d => d.paired || d.connected).sort((a, b) => a.name.localeCompare(b.name))
+        : []
+    readonly property var btNearby: btAdapter
+        ? btAdapter.devices.values.filter(d => !d.paired && !d.connected && d.deviceName !== "")
+        : []
+    readonly property var btItems: {
+        if (!root.btAdapter) return []
+        const items = [{ type: "bt_power", label: "Bluetooth" }]
+        if (!root.btEnabled) return items
+        items.push({ type: "bt_scan", label: "Search for devices" })
+        items.push({ type: "bt_discoverable", label: "Visible to nearby devices" })
+        if (root.btPaired.length > 0) {
+            items.push({ type: "section", label: "My devices" })
+            for (const d of root.btPaired) items.push({ type: "bt_device", dev: d })
+        }
+        if (root.btNearby.length > 0) {
+            items.push({ type: "section", label: "Nearby" })
+            for (const d of root.btNearby) items.push({ type: "bt_device", dev: d })
+        }
+        return items
+    }
+    // Device being paired from this page; paired devices get trusted and connected.
+    property var btPairingDev: null
+    property string btError: ""
+    // Keeps the selection on the same device when the list is rebuilt.
+    property var _btSelectedDev: null
+    // Discovery runs while the page is open and stops when it closes, unless
+    // something else had already started it.
+    readonly property bool _btPageActive: open && (page === "bluetooth" || page === "bt_device") && btEnabled
+    // Device shown on the detail page, plus PipeWire's view of it.
+    property var btDetailDev: null
+    property var btCards: ({})
+    readonly property string _btDetailMac: btDetailDev ? btDetailDev.address.replace(/:/g, "_") : ""
+    readonly property var btDetailCard: btCards["bluez_card." + _btDetailMac] ?? null
+    readonly property var btDetailSink: _btDetailMac
+        ? Pipewire.nodes.values.find(n => n.isSink && !n.isStream && n.name.includes(_btDetailMac)) ?? null
+        : null
+    readonly property var btDetailItems: {
+        const d = root.btDetailDev
+        if (!d) return []
+        const items = [{ type: "btd_connect" }]
+        // A "section" so keyboard navigation skips over it.
+        const battery = LibrePods.matches(d) ? LibrePods.parts
+                      : d.connected && d.batteryAvailable ? [{ label: "Battery", level: Math.round(d.battery * 100) }]
+                      : []
+        if (battery.length > 0) items.push({ type: "section", label: "Battery", battery })
+        if (d.connected && root.btDetailSink) items.push({ type: "btd_output", label: "Use as audio output" })
+        if (d.connected && root.btDetailCard && root.btDetailCard.profiles.length > 0) {
+            items.push({ type: "section", label: "Audio profile" })
+            for (const p of root.btDetailCard.profiles) items.push({ type: "btd_profile", profile: p })
+        }
+        items.push({ type: "section", label: "Device" })
+        items.push({ type: "btd_trusted", label: "Connect automatically" })
+        items.push({ type: "btd_blocked", label: "Block" })
+        items.push({ type: "btd_forget", label: "Forget device" })
+        return items
+    }
+    property bool _btOwnsScan: false
     property var wifiNetworks: []
     property bool wifiScanning: false
     property bool wifiPasswordMode: false
@@ -145,7 +210,10 @@ Item {
     onPageChanged: {
         if (page !== "system") root._pendingSystemId = ""
         if (page !== "main") activeSubPage = page
-        if (page === "bluetooth") btListProc.running = true
+        if (page === "bluetooth" || page === "bt_device") LibrePods.refresh()
+        if (page === "bluetooth") Qt.callLater(() => root._btSelectedDev = root.btItems[root.selectedIndex]?.dev ?? null)
+        else if (page === "bt_device") btCardsProc.refresh()
+        else root.btError = ""
         if (page === "wifi") { root.wifiScanning = true; wifiListProc.running = true }
         if (page !== "wifi") { root.wifiPasswordMode = false; root.wifiPasswordInput = ""; root.wifiPendingNetwork = null; root.wifiError = "" }
         if (page === "layout") layoutQueryProc.running = true
@@ -228,9 +296,9 @@ Item {
             const s = root.fuzzyScore(searchQuery, a.name)
             if (s > 0) results.push({ score: s, type: "app", label: a.name, exec: a.exec, icon: a.icon, terminal: a.terminal })
         }
-        for (const d of bluetoothDevices) {
+        for (const d of btPaired.concat(btNearby)) {
             const s = root.fuzzyScore(searchQuery, d.name)
-            if (s > 0) results.push({ score: s, type: "bluetooth", label: d.name, mac: d.mac, connected: d.connected, paired: d.paired })
+            if (s > 0) results.push({ score: s, type: "bluetooth", label: d.name, dev: d, connected: d.connected, paired: d.paired })
         }
         for (const n of wifiNetworks) {
             const s = root.fuzzyScore(searchQuery, n.ssid)
@@ -742,45 +810,154 @@ Item {
         onRunningChanged: { if (!running) root.extractingPalette = false }
     }
 
+    function btSetScanning(on) {
+        if (!root.btAdapter) return
+        root.btAdapter.discovering = on
+        root._btOwnsScan = on
+    }
+
+    on_BtPageActiveChanged: {
+        if (_btPageActive && !btScanning) btSetScanning(true)
+        else if (!_btPageActive && _btOwnsScan) btSetScanning(false)
+    }
+
+    onBtItemsChanged: {
+        if (page !== "bluetooth") return
+        if (_btSelectedDev) {
+            const i = btItems.findIndex(it => it.dev === _btSelectedDev)
+            if (i >= 0) selectedIndex = i
+        }
+        selectedIndex = Math.min(selectedIndex, btItems.length - 1)
+        while (btItems[selectedIndex]?.type === "section") selectedIndex++
+        Qt.callLater(() => btListView.positionViewAtIndex(selectedIndex, ListView.Contain))
+    }
+
+    onSelectedIndexChanged: if (page === "bluetooth") _btSelectedDev = btItems[selectedIndex]?.dev ?? null
+
+    // Enter on a device: pair it if new, otherwise connect or disconnect.
+    function btActivate(d) {
+        if (!d) return
+        root.btError = ""
+        if (d.pairing) { d.cancelPair(); return }
+        if (!d.paired) {
+            root.btPairingDev = d
+            d.pair()
+            return
+        }
+        if (d.state === BluetoothDeviceState.Connecting || d.state === BluetoothDeviceState.Disconnecting) return
+        if (d.connected) d.disconnect()
+        else d.connect()
+    }
+
+    function btForget(d) {
+        if (!d || !(d.paired || d.connected)) return
+        if (root.btPairingDev === d) root.btPairingDev = null
+        d.forget()
+    }
+
+    function btOpenDetail(d) {
+        if (!d || !(d.paired || d.connected)) return
+        root.btDetailDev = d
+        keyNav.navigateTo("bt_device")
+    }
+
+    // True when Right / l should open the selected device's detail page.
+    function isBtNav() {
+        const item = root.page === "bluetooth" ? root.btItems[root.selectedIndex] : null
+        return !!item && item.type === "bt_device" && (item.dev.paired || item.dev.connected)
+    }
+
+    function btActivateDetailItem(item) {
+        const d = root.btDetailDev
+        if (!item || !d) return
+        if (item.type === "btd_connect") root.btActivate(d)
+        else if (item.type === "btd_output") { if (root.btDetailSink) Pipewire.preferredDefaultAudioSink = root.btDetailSink }
+        else if (item.type === "btd_profile") {
+            btProfileProc.command = ["pactl", "set-card-profile", "bluez_card." + root._btDetailMac, item.profile.id]
+            btProfileProc.running = true
+        }
+        else if (item.type === "btd_trusted") d.trusted = !d.trusted
+        else if (item.type === "btd_blocked") d.blocked = !d.blocked
+        else if (item.type === "btd_forget") { root.btForget(d); keyNav.goBack() }
+    }
+
+    // Bluetooth audio cards and their profiles, from pipewire-pulse.
     Process {
-        id: btListProc
-        command: ["sh", "-c",
-            "conn=$(bluetoothctl devices Connected 2>/dev/null | awk '{print $2}'); " +
-            "pair=$(bluetoothctl devices Paired 2>/dev/null | awk '{print $2}'); " +
-            "bluetoothctl devices 2>/dev/null | while IFS= read -r line; do " +
-            "  mac=$(printf '%s' \"$line\" | awk '{print $2}'); " +
-            "  name=$(printf '%s' \"$line\" | cut -d' ' -f3-); " +
-            "  [ -z \"$mac\" ] && continue; " +
-            "  c=no; printf '%s\\n' \"$conn\" | grep -qF \"$mac\" && c=yes; " +
-            "  p=no; printf '%s\\n' \"$pair\" | grep -qF \"$mac\" && p=yes; " +
-            "  printf '%s\\t%s\\t%s\\t%s\\n' \"$mac\" \"$name\" \"$c\" \"$p\"; " +
-            "done"
-        ]
-        running: true
+        id: btCardsProc
+        function refresh() { running = false; running = true }
+        command: ["pactl", "-f", "json", "list", "cards"]
         stdout: StdioCollector {
             onStreamFinished: {
-                const lines = this.text.trim().split("\n").filter(l => l.length > 0)
-                root.bluetoothDevices = lines.map(line => {
-                    const parts = line.split("\t")
-                    return { mac: parts[0] || "", name: parts[1] || "", connected: parts[2] === "yes", paired: parts[3] === "yes" }
-                }).filter(d => d.mac && d.name)
+                let cards
+                try { cards = JSON.parse(this.text) } catch (e) { return }
+                const out = {}
+                for (const c of cards) {
+                    if (!c.name.startsWith("bluez_card.")) continue
+                    const profiles = []
+                    for (const id in c.profiles) {
+                        const p = c.profiles[id]
+                        if (id === "off" || !p.available) continue
+                        const codec = (p.description.match(/codec ([^)]+)/) || [])[1] || ""
+                        const hifi = id.startsWith("a2dp")
+                        profiles.push({ id, priority: p.priority, hifi,
+                                        label: hifi ? "High fidelity" : "Headset",
+                                        sub: (hifi ? "Music, no microphone" : "Calls, with microphone") + (codec ? " · " + codec : "") })
+                    }
+                    profiles.sort((a, b) => (b.hifi - a.hifi) || b.priority - a.priority)
+                    out[c.name] = { active: c.active_profile, profiles }
+                }
+                root.btCards = out
             }
         }
     }
 
     Process {
-        id: btActionProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onRunningChanged: {
-            if (!running) btListProc.running = true
-        }
+        id: btProfileProc
+        onRunningChanged: if (!running) btCardsProc.refresh()
     }
 
-    function toggleBluetooth(device) {
-        if (btActionProc.running) return
-        btActionProc.command = ["bluetoothctl", device.connected ? "disconnect" : "connect", device.mac]
-        btActionProc.running = true
+    // The audio card shows up a moment after the device connects.
+    Connections {
+        target: root.btDetailDev
+        ignoreUnknownSignals: true
+        function onConnectedChanged() { btCardsDelay.restart() }
+    }
+
+    Timer {
+        id: btCardsDelay
+        interval: 1500
+        onTriggered: btCardsProc.refresh()
+    }
+
+    function btActivateItem(item) {
+        if (!item) return
+        if (item.type === "bt_power") { if (root.btAdapter) root.btAdapter.enabled = !root.btEnabled }
+        else if (item.type === "bt_scan") root.btSetScanning(!root.btScanning)
+        else if (item.type === "bt_discoverable") { if (root.btAdapter) root.btAdapter.discoverable = !root.btAdapter.discoverable }
+        else if (item.type === "bt_device") root.btActivate(item.dev)
+    }
+
+    Connections {
+        target: root.btPairingDev
+        ignoreUnknownSignals: true
+        function onPairingChanged() { if (!root.btPairingDev.pairing) btPairCheck.restart() }
+    }
+
+    // `pairing` drops before `paired` is updated, so check a moment later.
+    Timer {
+        id: btPairCheck
+        interval: 400
+        onTriggered: {
+            const d = root.btPairingDev
+            root.btPairingDev = null
+            if (!d) return
+            if (d.paired) {
+                d.trusted = true
+                d.connect()
+            } else {
+                root.btError = "Couldn't pair with " + d.name
+            }
+        }
     }
 
     Process {
@@ -1473,14 +1650,6 @@ Item {
         root._applySystem('hl.config({ general = { layout = "' + id + '" } })', false)
     }
 
-    Timer {
-        id: btRefreshTimer
-        interval: 3000
-        repeat: true
-        running: root.page === "bluetooth"
-        onTriggered: if (!btListProc.running) btListProc.running = true
-    }
-
     property string pendingWallpaper: ""
     property bool extractingPalette: false
 
@@ -1646,7 +1815,7 @@ Item {
             NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
         }
 
-        readonly property var level2Pages: ["palette", "bar", "layout", "monitor_layout", "wallpapers"]
+        readonly property var level2Pages: ["palette", "bar", "layout", "monitor_layout", "wallpapers", "bt_device"]
         property real subOffset: level2Pages.indexOf(root.page) >= 0 ? 1.0 : 0.0
         Behavior on subOffset {
             NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
@@ -1745,8 +1914,10 @@ Item {
                     root.saveMainItems()
                     mainList.positionViewAtIndex(Math.max(root.selectedIndex - 1, 0), ListView.Contain)
                 } else if (root.selectedIndex > 0) {
-                    const sectionItems = root.page === "palette" ? root.paletteOptions
-                                       : root.page === "system"  ? root.systemSettingItems
+                    const sectionItems = root.page === "palette"   ? root.paletteOptions
+                                       : root.page === "system"    ? root.systemSettingItems
+                                       : root.page === "bluetooth" ? root.btItems
+                                       : root.page === "bt_device" ? root.btDetailItems
                                        : null
                     let target = root.selectedIndex - 1
                     while (target > 0 && sectionItems && sectionItems[target]?.type === "section")
@@ -1764,6 +1935,8 @@ Item {
                         appListView.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "bluetooth")
                         btListView.positionViewAtIndex(upScroll, ListView.Contain)
+                    else if (root.page === "bt_device")
+                        btDetailList.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "wifi")
                         wifiListView.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "layout")
@@ -1797,7 +1970,8 @@ Item {
                              : root.page === "appearance"     ? root.appearanceItems.length - 1
                              : root.page === "palette"        ? root.paletteOptions.length - 1
                              : root.page === "apps"           ? Math.max(0, root.appsList.length - 1)
-                             : root.page === "bluetooth"      ? Math.max(0, root.bluetoothDevices.length - 1)
+                             : root.page === "bluetooth"      ? root.btItems.length - 1
+                             : root.page === "bt_device"      ? root.btDetailItems.length - 1
                              : root.page === "wifi"           ? Math.max(0, root.wifiNetworks.length - 1)
                              : root.page === "layout"         ? root.layoutOptions.length - 1
                              : root.page === "bar"            ? Math.max(0, root.barModules.length - 1)
@@ -1824,7 +1998,9 @@ Item {
                 } else if (root.selectedIndex < maxIdx) {
                     root.selectedIndex++
                     while ((root.page === "system" && root.systemSettingItems[root.selectedIndex]?.type === "section") ||
-                           (root.page === "palette" && root.paletteOptions[root.selectedIndex]?.type === "section")) {
+                           (root.page === "palette" && root.paletteOptions[root.selectedIndex]?.type === "section") ||
+                           (root.page === "bluetooth" && root.btItems[root.selectedIndex]?.type === "section") ||
+                           (root.page === "bt_device" && root.btDetailItems[root.selectedIndex]?.type === "section")) {
                         if (root.selectedIndex < maxIdx) root.selectedIndex++
                         else break
                     }
@@ -1839,6 +2015,8 @@ Item {
                         appListView.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "bluetooth")
                         btListView.positionViewAtIndex(downScroll, ListView.Contain)
+                    else if (root.page === "bt_device")
+                        btDetailList.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "wifi")
                         wifiListView.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "layout")
@@ -1884,6 +2062,11 @@ Item {
                         event.accepted = true
                         return
                     }
+                    if (event.key === Qt.Key_Right && root.isBtNav()) {
+                        root.btOpenDetail(root.btItems[root.selectedIndex].dev)
+                        event.accepted = true
+                        return
+                    }
                     if (event.key === Qt.Key_Right && (root.page === "main" || root.page === "appearance" || root.isSystemNav())) {
                         activateItem()
                         event.accepted = true
@@ -1921,6 +2104,11 @@ Item {
                         event.accepted = true
                         return
                     }
+                    if (root.isBtNav()) {
+                        root.btOpenDetail(root.btItems[root.selectedIndex].dev)
+                        event.accepted = true
+                        return
+                    }
                     if (root.page === "main" || root.page === "appearance" || root.isSystemNav()) {
                         activateItem()
                         event.accepted = true
@@ -1950,6 +2138,20 @@ Item {
                     const ws = String(n === 0 ? 10 : n)
                     const mon = root.systemMonitors[root.selectedMonitorIdx]
                     if (mon) root.setWorkspaceMonitor(ws, mon.name)
+                    event.accepted = true
+                    return
+                }
+            }
+
+            if (root.page === "bluetooth" && !inSearch) {
+                if (event.key === Qt.Key_R) {
+                    root.btSetScanning(!root.btScanning)
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_Delete) {
+                    const item = root.btItems[root.selectedIndex]
+                    if (item && item.type === "bt_device") root.btForget(item.dev)
                     event.accepted = true
                     return
                 }
@@ -2027,8 +2229,9 @@ Item {
                 const app = root.appsList[root.selectedIndex]
                 if (app) { root.launchApp(app.exec, app.terminal); root.closeRequested() }
             } else if (root.page === "bluetooth") {
-                const dev = root.bluetoothDevices[root.selectedIndex]
-                if (dev) root.toggleBluetooth(dev)
+                root.btActivateItem(root.btItems[root.selectedIndex])
+            } else if (root.page === "bt_device") {
+                root.btActivateDetailItem(root.btDetailItems[root.selectedIndex])
             } else if (root.page === "wifi") {
                 const net = root.wifiNetworks[root.selectedIndex]
                 if (net) {
@@ -2103,7 +2306,7 @@ Item {
             if (result.type === "wallpaper") root.applyWallpaper(result.file)
             else if (result.type === "palette") Theme.name = result.id
             else if (result.type === "app") { root.launchApp(result.exec, result.terminal); root.closeRequested() }
-            else if (result.type === "bluetooth") { root.toggleBluetooth(result); return }
+            else if (result.type === "bluetooth") { root.btActivate(result.dev); return }
             else if (result.type === "wifi") {
                 if (result.inUse || result.security === "" || result.known) {
                     root.connectWifi(result)
@@ -2278,42 +2481,141 @@ Item {
                 PageHeader {
                     id: btHeader
                     title: "Bluetooth"
-                    detail: root.bluetoothDevices.length + " known"
+                    detail: !root.btAdapter ? ""
+                          : !root.btEnabled ? "Off"
+                          : root.btScanning ? "Searching…"
+                          : root.btPaired.length + " paired"
                     onBackClicked: keyNav.goBack()
                 }
 
                 EmptyState {
                     anchors.centerIn: parent
-                    visible: root.bluetoothDevices.length === 0
+                    visible: !root.btAdapter
                     icon: "bluetoothOff"
-                    text: "No known devices"
+                    text: "No Bluetooth adapter"
                 }
 
                 ListView {
                     id: btListView
-                    anchors { left: parent.left; right: parent.right; top: btHeader.bottom; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
-                    model: root.bluetoothDevices
+                    anchors { left: parent.left; right: parent.right; top: btHeader.bottom; bottom: btHint.top; topMargin: 8 }
+                    model: root.btItems
                     clip: true
-                    visible: root.bluetoothDevices.length > 0
+                    boundsBehavior: Flickable.StopAtBounds
+                    visible: !!root.btAdapter
 
-                    delegate: ListRow {
+                    delegate: Loader {
+                        id: btDelegate
                         required property var modelData
                         required property int index
-                        selected: root.selectedIndex === index
-                        icon: modelData.connected ? "bluetoothConnected" : "bluetooth"
-                        iconColor: modelData.connected ? Theme.accent : Theme.subtext
-                        label: modelData.name
-                        sublabel: modelData.connected ? "Connected" : modelData.paired ? "Paired" : "Not paired"
-                        onClicked: { root.selectedIndex = index; keyNav.activateItem() }
+                        width: btListView.width
+                        sourceComponent: modelData.type === "section" ? btSection : btRow
 
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: parent.parent.selected
-                            text: modelData.connected ? "Disconnect" : "Connect"
-                            color: Theme.subtext
-                            font.pixelSize: Theme.textSm
+                        Component {
+                            id: btSection
+                            Item {
+                                width: btListView.width
+                                height: 40
+                                SectionLabel {
+                                    anchors { left: parent.left; leftMargin: 20; bottom: parent.bottom; bottomMargin: 6 }
+                                    text: btDelegate.modelData.label
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: btRow
+                            ListRow {
+                                id: row
+                                readonly property var entry: btDelegate.modelData
+                                readonly property string kind: entry.type
+                                readonly property var dev: entry.dev ?? null
+                                readonly property bool busy: dev !== null && (dev.pairing
+                                    || dev.state === BluetoothDeviceState.Connecting
+                                    || dev.state === BluetoothDeviceState.Disconnecting)
+                                width: btListView.width
+                                selected: root.selectedIndex === btDelegate.index
+                                icon: kind === "bt_power" ? (root.btEnabled ? "bluetooth" : "bluetoothOff")
+                                    : kind === "bt_scan" ? "radar"
+                                    : kind === "bt_discoverable" ? "eye"
+                                    : Theme.deviceIcon(dev.icon)
+                                iconColor: dev && dev.connected ? Theme.accent : Theme.subtext
+                                label: dev ? dev.name : entry.label
+                                sublabel: kind === "bt_power"
+                                            ? (root.btAdapter.state === BluetoothAdapterState.Blocked ? "Blocked by rfkill"
+                                               : root.btEnabled ? root.btAdapter.name : "Off")
+                                        : kind === "bt_scan" ? (root.btScanning ? "Searching…" : "Find new devices to pair")
+                                        : kind === "bt_discoverable" ? (root.btAdapter.discoverable ? "Shown as " + root.btAdapter.name : "Hidden")
+                                        : dev.pairing ? "Pairing…"
+                                        : dev.state === BluetoothDeviceState.Connecting ? "Connecting…"
+                                        : dev.state === BluetoothDeviceState.Disconnecting ? "Disconnecting…"
+                                        : dev.connected ? "Connected"
+                                        : dev.paired ? "Paired"
+                                        : "Available"
+                                onClicked: { root.selectedIndex = btDelegate.index; root.btActivateItem(entry) }
+
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: row.selected && row.kind === "bt_device" && !row.busy
+                                    text: !row.dev ? ""
+                                        : !row.dev.paired ? "Pair"
+                                        : row.dev.connected ? "Disconnect" : "Connect"
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.textSm
+                                }
+
+                                Row {
+                                    readonly property bool pods: LibrePods.matches(row.dev)
+                                    readonly property int lowest: pods ? LibrePods.lowest
+                                                                : row.dev && row.dev.batteryAvailable ? Math.round(row.dev.battery * 100) : -1
+                                    visible: lowest >= 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 4
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: "battery"
+                                        size: 14
+                                        color: parent.lowest < 20 ? Theme.red : Theme.subtext
+                                    }
+                                    Label {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: parent.pods ? LibrePods.summary : parent.lowest + "%"
+                                        font.pixelSize: Theme.textSm
+                                    }
+                                }
+
+                                Icon {
+                                    visible: row.dev !== null && (row.dev.paired || row.dev.connected)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "chevronRight"
+                                    size: 16
+                                    color: chevronHover.hovered ? Theme.text : Theme.subtext
+                                    HoverHandler { id: chevronHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: root.btOpenDetail(row.dev) }
+                                }
+
+                                Toggle {
+                                    visible: row.kind !== "bt_device"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    checked: row.kind === "bt_power" ? root.btEnabled
+                                           : row.kind === "bt_scan" ? root.btScanning
+                                           : row.kind === "bt_discoverable" ? root.btAdapter.discoverable
+                                           : false
+                                    onToggled: { root.selectedIndex = btDelegate.index; root.btActivateItem(row.entry) }
+                                }
+                            }
                         }
                     }
+                }
+
+                Label {
+                    id: btHint
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 20; rightMargin: 20 }
+                    height: visible ? 36 : 0
+                    visible: !!root.btAdapter
+                    text: root.btError !== "" ? root.btError : "Enter to connect · → details · R to search · Del to forget"
+                    color: root.btError !== "" ? Theme.red : Theme.subtext
+                    font.pixelSize: Theme.textXs
+                    elide: Text.ElideRight
                 }
             }
 
@@ -2865,6 +3167,151 @@ Item {
                 height: parent.height
                 x: parent.width * (1.0 - keyNav.subOffset)
 
+            // ── Bluetooth device ──────────────────────────────
+            Item {
+                anchors.fill: parent
+                visible: root.activeSubPage === "bt_device"
+
+                readonly property var dev: root.btDetailDev
+
+                PageHeader {
+                    id: btDetailHeader
+                    title: parent.dev ? parent.dev.name : ""
+                    onBackClicked: keyNav.goBack()
+                }
+
+                ListView {
+                    id: btDetailList
+                    anchors { left: parent.left; right: parent.right; top: btDetailHeader.bottom; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
+                    model: root.btDetailItems
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    delegate: Loader {
+                        id: btdDelegate
+                        required property var modelData
+                        required property int index
+                        width: btDetailList.width
+                        sourceComponent: modelData.battery ? btdBattery : modelData.type === "section" ? btdSection : btdRow
+
+                        Component {
+                            id: btdBattery
+                            Column {
+                                width: btDetailList.width
+                                topPadding: 16
+                                bottomPadding: 4
+                                spacing: 10
+
+                                SectionLabel {
+                                    x: 20
+                                    text: btdDelegate.modelData.label
+                                }
+
+                                Repeater {
+                                    model: btdDelegate.modelData.battery
+                                    Item {
+                                        required property var modelData
+                                        x: 20
+                                        width: btDetailList.width - 40
+                                        height: 18
+
+                                        Label {
+                                            id: partLabel
+                                            anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                                            width: 84
+                                            text: modelData.label
+                                            color: Theme.subtext
+                                            font.pixelSize: Theme.textSm
+                                        }
+                                        Meter {
+                                            anchors { left: partLabel.right; right: partValue.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                            value: modelData.level
+                                            fillColor: Theme.green
+                                            invertThresholds: true
+                                            warnAt: 30
+                                            critAt: 15
+                                        }
+                                        Label {
+                                            id: partValue
+                                            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                            width: 36
+                                            horizontalAlignment: Text.AlignRight
+                                            text: modelData.level + "%"
+                                            font.pixelSize: Theme.textSm
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: btdSection
+                            Item {
+                                width: btDetailList.width
+                                height: 40
+                                SectionLabel {
+                                    anchors { left: parent.left; leftMargin: 20; bottom: parent.bottom; bottomMargin: 6 }
+                                    text: btdDelegate.modelData.label
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: btdRow
+                            ListRow {
+                                id: drow
+                                readonly property var entry: btdDelegate.modelData
+                                readonly property string kind: entry.type
+                                readonly property var dev: root.btDetailDev
+                                readonly property bool isOutput: root.btDetailSink !== null && Pipewire.defaultAudioSink === root.btDetailSink
+                                readonly property bool isProfile: kind === "btd_profile" && root.btDetailCard !== null
+                                                                  && root.btDetailCard.active === entry.profile.id
+                                width: btDetailList.width
+                                selected: root.selectedIndex === btdDelegate.index
+                                icon: kind === "btd_connect" ? Theme.deviceIcon(dev ? dev.icon : "")
+                                    : kind === "btd_output" ? "speaker"
+                                    : kind === "btd_profile" ? (entry.profile.hifi ? "headphones" : "headset")
+                                    : kind === "btd_trusted" ? "shieldCheck"
+                                    : kind === "btd_blocked" ? "close"
+                                    : "trash"
+                                iconColor: kind === "btd_forget" ? Theme.red
+                                         : kind === "btd_connect" && dev && dev.connected ? Theme.accent
+                                         : Theme.subtext
+                                label: kind === "btd_connect" ? (!dev ? ""
+                                            : dev.state === BluetoothDeviceState.Connecting ? "Connecting…"
+                                            : dev.state === BluetoothDeviceState.Disconnecting ? "Disconnecting…"
+                                            : dev.connected ? "Disconnect" : "Connect")
+                                     : kind === "btd_profile" ? entry.profile.label
+                                     : entry.label
+                                labelColor: kind === "btd_forget" ? Theme.red : Theme.text
+                                sublabel: kind === "btd_connect" ? (dev ? (dev.connected ? "Connected" : "Not connected") + " · " + dev.address : "")
+                                        : kind === "btd_output" ? (isOutput ? "Playing through this device" : "Switch the default output here")
+                                        : kind === "btd_profile" ? entry.profile.sub
+                                        : kind === "btd_trusted" ? "Lets the device reconnect on its own"
+                                        : kind === "btd_blocked" ? "Refuse all connections from this device"
+                                        : ""
+                                onClicked: { root.selectedIndex = btdDelegate.index; root.btActivateDetailItem(entry) }
+
+                                Icon {
+                                    visible: (drow.kind === "btd_output" && drow.isOutput) || drow.isProfile
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "check"
+                                    size: 18
+                                    color: Theme.accent
+                                }
+
+                                Toggle {
+                                    visible: drow.kind === "btd_trusted" || drow.kind === "btd_blocked"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    checked: !drow.dev ? false : drow.kind === "btd_trusted" ? drow.dev.trusted : drow.dev.blocked
+                                    onToggled: { root.selectedIndex = btdDelegate.index; root.btActivateDetailItem(drow.entry) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // ── Layout ────────────────────────────────────────
             Item {
                 anchors.fill: parent
@@ -3360,7 +3807,7 @@ Item {
                             : kind === "bar_module" ? "Bar layout"
                             : kind === "emoji" ? "Emoji"
                             : kind === "wifi" ? (modelData.inUse ? "Wi-Fi · Connected" : "Wi-Fi")
-                            : kind === "bluetooth" ? (modelData.connected ? "Bluetooth · Connected" : "Bluetooth")
+                            : kind === "bluetooth" ? (modelData.connected ? "Bluetooth · Connected" : modelData.paired ? "Bluetooth" : "Bluetooth · Available")
                             : kind === "app" ? "Application"
                             : kind === "wallpaper" ? "Wallpaper"
                             : kind === "palette" ? "Color palette"
@@ -3372,7 +3819,7 @@ Item {
                         : kind === "clipboard" ? "clipboard"
                         : kind === "system_item" || kind === "bar_module" ? "cog"
                         : kind === "wifi" ? "wifi"
-                        : kind === "bluetooth" ? "bluetooth"
+                        : kind === "bluetooth" ? Theme.deviceIcon(modelData.dev.icon)
                         : kind === "palette" ? "palette"
                         : ""
                     leading: kind === "app" ? appIconComp

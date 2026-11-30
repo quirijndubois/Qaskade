@@ -116,10 +116,15 @@ title: Troubleshooting
 
 2. Check if device is discoverable and in range
 
-3. Pair device via settings overlay or bluetoothctl:
+3. Pair the device from **Settings → Bluetooth** (it searches while the page is open). Devices that ask for a PIN or passkey need an agent, so pair those with `bluetoothctl`:
    ```bash
-   bluetoothctl scan on
+   bluetoothctl
+   # scan on, pair <mac>, trust <mac>, connect <mac>
    ```
+
+4. If the power toggle says "Blocked by rfkill", run `rfkill unblock bluetooth`.
+
+5. No battery level for headphones: PipeWire can only hand it to BlueZ with experimental features on. Set `Experimental = true` under `[General]` in `/etc/bluetooth/main.conf`, then `sudo systemctl restart bluetooth` and reconnect the device.
 
 ### Notifications Not Appearing
 

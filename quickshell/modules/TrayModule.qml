@@ -14,27 +14,56 @@ Item {
     property string targetRow: "right"
     property var screen: null
 
-    // Ids of items without an Activate method (Steam's Ayatana indicator, …).
-    // Quickshell can't tell, so ask D-Bus whenever the set of items changes.
-    property var noActivate: []
+    // Ids of AppIndicator items (Steam, Solaar, …). Their Activate never
+    // reaches the app, so left click launches the app's desktop entry instead,
+    // which raises the already running instance. Quickshell can't tell these
+    // apart, so ask D-Bus whenever the set of items changes.
+    property var appIndicators: []
+
+    // Items the shell already covers elsewhere: librepods only runs so the
+    // Bluetooth module can read AirPods battery from its tooltip.
+    readonly property var hiddenIds: ["librepods"]
 
     Process {
-        id: noActivateProc
-        command: ["sh", "-c", "$HOME/.config/quickshell/scripts/tray-no-activate.sh"]
+        id: appIndicatorProc
+        command: ["sh", "-c", "$HOME/.config/quickshell/scripts/tray-appindicators.sh"]
         stdout: StdioCollector {
-            onStreamFinished: root.noActivate = this.text.split("\n").filter(s => s !== "")
+            onStreamFinished: root.appIndicators = this.text.split("\n").filter(s => s !== "")
         }
     }
 
-    function refreshNoActivate() {
+    function refreshAppIndicators() {
         if (!root.visible) return
-        noActivateProc.running = false
-        noActivateProc.running = true
+        appIndicatorProc.running = false
+        appIndicatorProc.running = true
     }
 
     // Items register their D-Bus interface a moment after appearing
-    Timer { id: noActivateTimer; interval: 1500; onTriggered: root.refreshNoActivate() }
-    onVisibleChanged: noActivateTimer.restart()
+    Timer { id: appIndicatorTimer; interval: 1500; onTriggered: root.refreshAppIndicators() }
+    onVisibleChanged: appIndicatorTimer.restart()
+    // DesktopEntries only starts scanning on first use; start it early so
+    // lookups work by the first click
+    Component.onCompleted: DesktopEntries.applications
+
+    // Desktop entry for a tray item: by id ("steam"), by id without the
+    // "indicator-" prefix ("indicator-solaar"), then by title.
+    function desktopEntryFor(item) {
+        const id = item.id || ""
+        const bare = id.replace(/^indicator[-_]/, "")
+        return DesktopEntries.byId(id) || DesktopEntries.byId(bare)
+            || DesktopEntries.heuristicLookup(bare)
+            || (item.title ? DesktopEntries.heuristicLookup(item.title) : null)
+    }
+
+    function primaryAction(item, openMenu) {
+        if (root.appIndicators.indexOf(item.id) >= 0) {
+            const entry = root.desktopEntryFor(item)
+            if (entry) { entry.execute(); return }
+            if (item.hasMenu) { openMenu(); return }
+        }
+        if (item.onlyMenu && item.hasMenu) openMenu()
+        else item.activate()
+    }
     visible: trayRepeater.count > 0 && Theme.showTray === targetRow
 
     implicitWidth: innerRow.implicitWidth
@@ -47,8 +76,10 @@ Item {
 
         Repeater {
             id: trayRepeater
-            model: SystemTray.items
-            onCountChanged: noActivateTimer.restart()
+            model: ScriptModel {
+                values: SystemTray.items.values.filter(i => root.hiddenIds.indexOf(i.id) < 0)
+            }
+            onCountChanged: appIndicatorTimer.restart()
 
             delegate: Item {
                 id: trayItem
@@ -201,10 +232,8 @@ Item {
                         } else if (mouse.button === Qt.RightButton) {
                             if (item.hasMenu) trayItem.openMenu()
                             else item.activate()
-                        } else if (item.hasMenu && (item.onlyMenu || root.noActivate.indexOf(item.id) >= 0)) {
-                            trayItem.openMenu()
                         } else {
-                            item.activate()
+                            root.primaryAction(item, trayItem.openMenu)
                         }
                     }
 
