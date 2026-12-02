@@ -21,6 +21,8 @@ Singleton {
     property string showBluetooth:  "center"
     property string showNetwork:    "center"
     property string showInhibit:    "disabled"
+    property string showGit:        "disabled"
+    property string showDocker:     "disabled"
     property string showTray:       "right"
     property int  gapsOut:        10
     property bool vimBinds:     false
@@ -135,7 +137,15 @@ Singleton {
         file:               "\u{F0214}",
         web:                "\u{F059F}",
         calculator:         "\u{F00EC}",
-        brightness:         "\u{F00DF}"
+        brightness:         "\u{F00DF}",
+        git:                "\u{F02A2}",
+        docker:             "\u{F0868}",
+        branch:             "\u{F062C}",
+        arrowUp:            "\u{F005D}",
+        arrowDown:          "\u{F0045}",
+        refresh:            "\u{F0450}",
+        pencil:             "\u{F03EB}",
+        stop:               "\u{F04DB}"
     })
 
     property color base:    "#1e1e2e"
@@ -276,7 +286,8 @@ Singleton {
             showNetwork: root.showNetwork, showTray: root.showTray,
             showWorkspaces: root.showWorkspaces, showMenu: root.showMenu,
             showGpu: root.showGpu, showMusic: root.showMusic,
-            showInhibit: root.showInhibit
+            showInhibit: root.showInhibit, showGit: root.showGit,
+            showDocker: root.showDocker
         }))
     }
 
@@ -366,6 +377,8 @@ Singleton {
     onShowGpuChanged: saveBarModules()
     onShowMusicChanged: saveBarModules()
     onShowInhibitChanged: saveBarModules()
+    onShowGitChanged: saveBarModules()
+    onShowDockerChanged: saveBarModules()
 
     onBarFontSizeChanged: saveToFile(saveBarFontSizeProc, "bar-font-size", barFontSize)
 
@@ -511,6 +524,8 @@ Singleton {
                         if (obj.showBluetooth !== undefined)  root.showBluetooth  = root._migratePos(obj.showBluetooth,  "right")
                         if (obj.showNetwork !== undefined)    root.showNetwork    = root._migratePos(obj.showNetwork,    "right")
                         if (obj.showInhibit !== undefined)    root.showInhibit    = root._migratePos(obj.showInhibit,    "right")
+                        if (obj.showGit !== undefined)        root.showGit        = obj.showGit
+                        if (obj.showDocker !== undefined)     root.showDocker     = obj.showDocker
                         if (obj.showTray !== undefined)       root.showTray       = root._migratePos(obj.showTray,       "right")
                     } catch(e) {}
                 }

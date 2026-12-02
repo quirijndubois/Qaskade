@@ -149,7 +149,7 @@ This will:
 Themes are fully animated over 500ms. You can rapidly switch themes without visual jarring.
 
 ### Via Settings
-**Settings → Appearance → Palette** - Select any of the 18 themes
+**Settings → Settings → Color palette** - Select any of the 18 themes
 
 ### Via Wallpaper Extraction
 Press `A` on any wallpaper to extract and apply a custom palette instantly

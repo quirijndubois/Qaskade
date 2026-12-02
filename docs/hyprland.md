@@ -20,7 +20,7 @@ hl.monitor({ output = "DP-2",    mode = "1920x1080", position = "0x0",    scale 
 hl.monitor({ output = "HDMI-A-1", mode = "2560x1080", position = "1920x0", scale = 1 })
 ```
 
-Workspaces 1-5 default to `DP-2`, workspaces 6-9 to `HDMI-A-1`. You can also change this live from **Settings → System → Arrangement & workspaces**.
+Workspaces 1-5 default to `DP-2`, workspaces 6-9 to `HDMI-A-1`. You can also change this live from **Settings → Settings → Arrangement & workspaces**.
 
 ### Laptop Lid
 

@@ -17,3 +17,5 @@ ProcessList 1.0 ProcessList.qml
 TrayModule 1.0 TrayModule.qml
 WorkspacesModule 1.0 WorkspacesModule.qml
 NotchView 1.0 NotchView.qml
+GitModule 1.0 GitModule.qml
+DockerModule 1.0 DockerModule.qml

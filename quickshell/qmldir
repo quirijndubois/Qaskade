@@ -4,3 +4,5 @@ singleton LibrePods 1.0 LibrePods.qml
 singleton Notifications 1.0 Notifications.qml
 singleton OsdState 1.0 OsdState.qml
 singleton Theme 1.0 Theme.qml
+singleton GitRepos 1.0 GitRepos.qml
+singleton DockerStatus 1.0 DockerStatus.qml

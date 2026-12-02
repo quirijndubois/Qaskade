@@ -5,7 +5,7 @@ title: Bar Modules
 
 # Bar Modules
 
-Each module is an independent QML file extending `BarText` (or `Item` for drawn modules like workspaces, battery and network). Each module can be placed left, center or right, or turned off, via **Settings → Appearance → Bar layout**.
+Each module is an independent QML file extending `BarText` (or `Item` for drawn modules like workspaces, battery and network). Each module can be placed left, center or right, or turned off, via **Settings → Settings → Bar layout**.
 
 ---
 
@@ -36,6 +36,22 @@ where `dIdle = idle + iowait` and `dTotal` is sum of all fields. Previous snapsh
 **User:** Shows NVIDIA GPU utilization as `GPU 34%`. Hover for utilization bar + VRAM usage + top GPU processes by VRAM.
 
 **Internals:** Runs `nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits` every 2s. Falls back to `0, 0, 0` if `nvidia-smi` is absent. Top GPU processes use `nvidia-smi --query-compute-apps=name,used_memory`, run only while the popup is open, refreshed every 4s. Meter thresholds: yellow at 50%, red at 80%.
+
+---
+
+## Git (`GitModule.qml` + `GitRepos.qml`)
+
+**User:** A Git glyph with the number of repos that need attention: local changes, commits to push or commits to pull. The number turns yellow when a repo is behind its remote. Hover for every shown repo under `~/dev` (attention first) with its branch and counters: a pencil for changed and untracked files, ↑ for commits to push, ↓ for commits to pull, a check when clean. The refresh button fetches all remotes. Click a repo to open Kitty in it. Choose which repos are tracked in **Settings → Developer → Choose repositories**; the same list is browsable from **Settings → Developer**, and every repo is searchable.
+
+**Internals:** `scripts/git-status.py` runs `git status --porcelain=v2 --branch` in every directory under `~/dev` with a `.git`, 8 at a time, and prints JSON (`branch`, `upstream`, `ahead`, `behind`, `changed`, `untracked`, `error`). With `--fetch` it first runs `git fetch --prune` with `GIT_TERMINAL_PROMPT=0` and SSH in batch mode, so a remote that needs a password fails (`fetch failed`) instead of hanging. The `GitRepos` singleton re-reads local state every 30 s and fetches every 10 min (and once when the module is turned on). Hidden repo names are stored one per line in `~/.config/quickshell/git-hidden-repos`, so new repos show up by default.
+
+---
+
+## Docker (`DockerModule.qml` + `DockerStatus.qml`)
+
+**User:** A Docker whale with the number of compose stacks that are up. It turns yellow when a stack is partly down or has an unhealthy container, and dims when Docker isn't reachable. Hover for every stack with a status dot (green all up, yellow partly up or unhealthy, grey stopped) and running/total count. Click a stack to expand its containers with their status. Hovering a stack or container shows a stop/start button. Containers not started by compose are listed under **Other containers**. **Settings → Developer** shows the same with keyboard control, and stacks and containers are searchable.
+
+**Internals:** `scripts/docker-status.py` runs `docker ps -a --format json` and groups the containers by their `com.docker.compose.project` label. The `DockerStatus` singleton polls it every 10 s, every 3 s while the popup or settings page is open. Stack actions run `docker compose -p <project> start|stop|restart`, which works from the project name alone, without the compose file. Container actions run `docker start|stop <id>`. A stack or container with an action in flight shows a spinner and refreshes when the command exits.
 
 ---
 
@@ -81,13 +97,13 @@ Each bar has a different frequency and offset to avoid lockstep movement. Seek p
 
 ## Bluetooth (`BluetoothModule.qml`)
 
-**User:** A Bluetooth glyph: dim when off, a "connected" variant when a device is connected. Hover for an on/off switch and your paired devices (connected first, with battery level when the device reports it). Click a device to connect or disconnect it. Clicking the bar glyph, or "Bluetooth settings" in the popup, opens **Settings → Bluetooth** for scanning, pairing and forgetting devices.
+**User:** A Bluetooth glyph: dim when off, a "connected" variant when a device is connected. Hover for an on/off switch and your paired devices (connected first, with battery level when the device reports it). Click a device to connect or disconnect it. Clicking the bar glyph, or "Bluetooth settings" in the popup, opens **Settings → Connections** on its Bluetooth section for scanning, pairing and forgetting devices.
 
 **Internals:** Uses Quickshell's native `Quickshell.Bluetooth` binding - no shell commands. `paired` is a binding over `Bluetooth.defaultAdapter.devices.values` filtered on `paired || connected`; because the binding reads each device's properties, it re-evaluates on any connection change. Device glyphs come from `Theme.deviceIcon()`, which maps BlueZ icon names (`audio-headset`, `input-mouse`, …) to `Theme.icons`. The toggle sets `defaultAdapter.enabled`; device rows call `connect()` / `disconnect()`. The settings link calls `settings openBluetooth` over IPC.
 
 `shell.qml` runs an `Instantiator` over the adapter's devices and sends a `notify-send` warning once when a connected device drops to 15% battery.
 
-**AirPods:** while [librepods](https://github.com/librepods-org/librepods) is running (autostarted with `--hide`), the popup and settings show left, right and case levels for connected AirPods / Beats (`L 85% · R 90% · C 40%`). librepods has no API, so `scripts/librepods-battery.sh` reads its StatusNotifierItem tooltip (`Battery Status: Left: N%, Right: N%, Case: N%`, or `Headset: N%` for AirPods Max) off the session bus. The `LibrePods` singleton polls it every 20 s (and on opening the Bluetooth pages), treats 0 as "unknown", and warns once at 15%. librepods doesn't report charging state, so neither does the shell.
+**AirPods:** while [librepods](https://github.com/librepods-org/librepods) is running (autostarted with `--hide`), the popup and settings show left, right and case levels for connected AirPods / Beats (`L 85% · R 90% · C 40%`). librepods has no API, so `scripts/librepods-battery.sh` reads its StatusNotifierItem tooltip (`Battery Status: Left: N%, Right: N%, Case: N%`, or `Headset: N%` for AirPods Max) off the session bus. The `LibrePods` singleton polls it every 20 s (and on opening Connections or a device page), treats 0 as "unknown", and warns once at 15%. librepods doesn't report charging state, so neither does the shell.
 
 Other battery levels come from BlueZ's `Battery1` interface. Headphones report theirs through PipeWire, which needs BlueZ experimental features: set `Experimental = true` under `[General]` in `/etc/bluetooth/main.conf` and restart `bluetooth.service`.
 

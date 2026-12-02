@@ -13,7 +13,7 @@ The theme engine provides live-animated color transitions, 18 built-in palettes,
 
 ### Switching Palettes
 
-Open **Settings → Appearance** and select any palette. The transition animates over 500ms.
+Open **Settings → Settings → Color palette** and select any palette. The transition animates over 500ms.
 
 ### Available Palettes
 

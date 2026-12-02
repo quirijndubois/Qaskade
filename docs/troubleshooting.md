@@ -116,7 +116,7 @@ title: Troubleshooting
 
 2. Check if device is discoverable and in range
 
-3. Pair the device from **Settings → Bluetooth** (it searches while the page is open). Devices that ask for a PIN or passkey need an agent, so pair those with `bluetoothctl`:
+3. Pair the device from **Settings → Connections** (it searches Bluetooth while the page is open). Devices that ask for a PIN or passkey need an agent, so pair those with `bluetoothctl`:
    ```bash
    bluetoothctl
    # scan on, pair <mac>, trust <mac>, connect <mac>
@@ -156,7 +156,7 @@ title: Troubleshooting
    ```
    If this fails, NVIDIA drivers aren't properly installed
 
-3. Toggle the module off and on via Settings → Appearance
+3. Toggle the module off and on via Settings → Settings → Bar layout
 
 ### Configuration Not Syncing
 
@@ -199,7 +199,7 @@ title: Troubleshooting
    ```
 
 3. Disable unused bar modules:
-   - Settings → Appearance → Toggle off unused modules
+   - Settings → Settings → Bar layout → turn off unused modules
 
 ### Laggy Animations
 

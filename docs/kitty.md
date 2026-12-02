@@ -17,7 +17,7 @@ Kitty is the terminal emulator used by Qaskade. Its config is minimal - most vis
 
 ### Background Opacity
 
-Kitty uses a translucent background (`0.6`) by default, which lets the compositor blur show through. When you toggle blur off in **Settings → System**, Qaskade automatically sets opacity to `1.0` to keep the terminal readable. It restores to `0.6` when blur is re-enabled.
+Kitty uses a translucent background (`0.6`) by default, which lets the compositor blur show through. When you toggle blur off in **Settings → Settings**, Qaskade automatically sets opacity to `1.0` to keep the terminal readable. It restores to `0.6` when blur is re-enabled.
 
 You can adjust the base opacity by editing `kitty/kitty.conf`:
 

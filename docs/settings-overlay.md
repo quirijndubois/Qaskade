@@ -25,7 +25,7 @@ The settings overlay is Qaskade's central control panel - a panel that grows out
 
 #### Vim Binds
 
-Enable **Vim keys** under Settings → System → Shell to switch to a modal navigation style:
+Enable **Vim keys** under Settings → Settings → Shell to switch to a modal navigation style:
 
 - `h` / `l` - go back / activate item (same as Left / Right)
 - `j` / `k` - move selection down / up
@@ -39,19 +39,19 @@ The setting is persisted to `~/.config/quickshell/vim-binds`.
 | Page | Access | Contents |
 |---|---|---|
 | Main | Default | Menu of all sections, fuzzy-searchable |
-| Appearance | Main → Appearance | Color palette, bar layout, wallpaper tags |
-| Color palette | Appearance → Color palette | 17 built-in palettes plus the one extracted from your wallpaper |
-| Bar layout | Appearance → Bar layout | Place each bar module left, center or right, or turn it off |
-| Wallpaper tags | Appearance → Wallpaper tags | Category size, tag hints, Ollama models, retagging, thumbnails |
-| Arrangement | System → Arrangement & workspaces (only with more than one monitor) | Place monitors beside each other and assign workspaces to them |
-| System | Main → System | **Displays** - per-monitor scale, enable/disable, arrangement; **Mouse** - pointer speed, natural scrolling, scroll speed; **Touchpad** (only when one is detected) - natural scrolling, scroll speed; **Windows** - tiling layout, blur; **Shell** - bar text size, Vim keys |
-| Bluetooth | Main → bluetooth | Power, discovery and visibility toggles; **My devices** with connection state and battery; **Nearby** devices found while the page is open. Enter pairs / connects / disconnects, `R` toggles searching, `Del` forgets a device, `→` (or the chevron) opens the device page |
-| Bluetooth device | Bluetooth → `→` on a paired device | Battery meters (per pod and case for AirPods via librepods), connect/disconnect, use as audio output, audio profile (high fidelity vs headset with microphone, per codec), connect automatically (trusted), block, forget |
-| WiFi | Main → wifi | Scan, connect, disconnect, and forget networks |
+| Settings | Main → Settings | **Appearance** - color palette, bar layout, wallpaper tags; **Displays** - per-monitor scale, enable/disable, arrangement; **Mouse** - pointer speed, natural scrolling, scroll speed; **Touchpad** (only when one is detected) - natural scrolling, scroll speed; **Windows** - tiling layout, blur; **Shell** - bar text size, Vim keys |
+| Color palette | Settings → Color palette | 17 built-in palettes plus the one extracted from your wallpaper |
+| Bar layout | Settings → Bar layout | Place each bar module left, center or right, or turn it off |
+| Wallpaper tags | Settings → Wallpaper tags | Category size, tag hints, Ollama models, retagging, thumbnails |
+| Arrangement | Settings → Arrangement & workspaces (only with more than one monitor) | Place monitors beside each other and assign workspaces to them |
+| Connections | Main → Connections | **Wi-Fi** networks (connected first, then by signal), then **Bluetooth**: power, discovery and visibility toggles, **My devices** with connection state and battery, **Nearby** devices found while the page is open. Enter connects / disconnects / pairs, `R` rescans Wi-Fi or toggles Bluetooth searching (whichever section the selection is in), `Del` forgets the selected network or device, `→` (or the chevron) opens a Bluetooth device's page |
+| Bluetooth device | Connections → `→` on a paired device | Battery meters (per pod and case for AirPods via librepods), connect/disconnect, use as audio output, audio profile (high fidelity vs headset with microphone, per codec), connect automatically (trusted), block, forget |
+| Developer | Main → Developer | **Git**: **Choose repositories**, **Fetch remotes**, then each shown repo under `~/dev` with its branch, changed files, commits to push and commits to pull; Enter on a repo opens Kitty in it. **Docker**: compose stacks with running/total containers, then containers not started by compose; Enter (or `→`) on a stack expands it to **Stop / Start / Restart stack** and its containers, Enter on a container starts or stops it |
+| Choose repositories | Developer → Choose repositories | A switch per repo under `~/dev`; only switched-on repos appear on the Developer page and in the Git bar module |
 | Clipboard | Main → clipboard | Browse and re-copy clipboard history entries |
 | Apps | Main → apps | Browse and launch `.desktop` applications |
 | Notifications | Main → notifications | Full notification history with dismiss |
-| Tiling layout | System → Tiling layout | Switch between dwindle, master, scrolling, monocle |
+| Tiling layout | Settings → Tiling layout | Switch between dwindle, master, scrolling, monocle |
 
 ### Special Search Behaviors
 
@@ -67,7 +67,7 @@ The setting is persisted to `~/.config/quickshell/vim-binds`.
 
 ### Window and Focus
 
-`SettingsWindow` is a plain `Item`, not a window. `shell.qml` creates one instance and, when it opens, records the focused monitor as `hostMonitor`. A `Binding` reparents the item into that monitor's center notch, which grows to 560×480 around it (see [Bar → Expanding notch](bar.html)).
+`SettingsWindow` is a plain `Item`, not a window. `shell.qml` creates one instance and, when it opens, records the focused monitor as `hostMonitor`. A `Binding` reparents the item into that monitor's center notch, which grows around it (see [Bar → Expanding notch](bar.html)). The overlay is 560 px wide, and its height follows the current page: `keyNav.pageHeight` takes the page's list position plus its `contentHeight` (and the hint line on Connections and Developer), clamped between `minHeight` (220) and `maxHeight` (480). Longer lists scroll inside the 480 px. The notch animates between heights as you change pages or search results come in.
 
 While a panel is open, the bar's `PanelWindow` takes exclusive keyboard focus (`WlrLayershell.keyboardFocus`), and a `HyprlandFocusGrab` closes it when you click anywhere outside. An 80ms timer delays the grab to avoid input race conditions.
 
@@ -83,7 +83,11 @@ Navigating to a sub-page pushes the current page onto `navStack`. Escape pops it
 
 `onPageChanged` triggers side effects: refreshing clipboard, querying monitors, etc.
 
-The Bluetooth page reads `Quickshell.Bluetooth` directly. `btItems` is rebuilt from the adapter's device list (paired sorted by name, nearby in discovery order so rows don't jump), and `onBtItemsChanged` keeps the selection on the same device. Discovery starts when the page opens and stops when it closes, unless something else had already started it. Pairing a device trusts and connects it once `paired` flips. The device page (`bt_device`, a level-2 page) gets audio profiles from `pactl -f json list cards` (the `bluez_card.<MAC>` card) and sets them with `pactl set-card-profile`; the output row finds the device's PipeWire sink by MAC and sets `Pipewire.preferredDefaultAudioSink`. There is no BlueZ agent, so devices that need a PIN or passkey confirmation fail to pair here; use `bluetoothctl` or `blueman-manager` for those.
+The Connections page is one list, `connItems`: a Wi-Fi section from `wifiNetworks`, then a Bluetooth section from `btItems`, which reads `Quickshell.Bluetooth` directly (paired sorted by name, nearby in discovery order so rows don't jump). `onConnItemsChanged` keeps the selection on the same network or device, or on the first row if you haven't moved. The `openBluetooth` IPC call (and the Bluetooth bar module) opens the page with the Bluetooth toggle selected. Bluetooth discovery starts when the page opens and stops when it closes, unless something else had already started it. Pairing a device trusts and connects it once `paired` flips. The device page (`bt_device`, a level-2 page) gets audio profiles from `pactl -f json list cards` (the `bluez_card.<MAC>` card) and sets them with `pactl set-card-profile`; the output row finds the device's PipeWire sink by MAC and sets `Pipewire.preferredDefaultAudioSink`. There is no BlueZ agent, so devices that need a PIN or passkey confirmation fail to pair here; use `bluetoothctl` or `blueman-manager` for those.
+
+The Developer page reads the `GitRepos` and `DockerStatus` singletons that also back the bar modules (see [Bar Modules](bar-modules.html)). While it is open the settings window sets each singleton's `pageOpen`, so they poll even when the bar modules are turned off.
+
+The Developer page is one list, `devItems`: a Git section from `GitRepos.shown` and a Docker section from `DockerStatus.composeStacks` plus loose containers. The Settings page's Appearance rows are `nav` entries in `systemSettingItems` that open the palette, bar layout and wallpaper-tag pages. Pages that aren't in the main menu (Bluetooth, Wi-Fi, Choose Git repositories) are listed in `searchOnlyPages` so search can jump straight to them. Git repos and Docker stacks/containers are search results of their own: a repo opens Kitty in it, a stack or container opens the Developer page with that stack expanded. Both singletons refresh whenever the overlay opens, so search sees current data even with their bar modules off.
 
 ### Fuzzy Search
 
@@ -131,7 +135,7 @@ After every change the overlay regenerates `~/.config/hypr/user-settings.lua` fr
 
 The Arrangement page draws each monitor at its logical size (pixels ÷ scale) and position. The arrow keys place the selected monitor directly to the left of, right of, above or below the other enabled monitors (top/left aligned), and the layout is then shifted so it starts at `0x0`. There are no gaps or overlaps to fix by hand. `Tab` selects the next monitor and `0`–`9` assigns that workspace to it.
 
-### WiFi Page
+### Wi-Fi (Connections page)
 
 Network list is fetched with:
 ```bash
@@ -140,7 +144,7 @@ nmcli -e no -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list
 
 Results are deduplicated by SSID and sorted - connected network first, then descending signal strength. Signal strength is shown as `▂▄▆█` bars colored green / yellow / teal / red by level.
 
-**Keybinds on the wifi page:**
+**Keybinds on a Wi-Fi row:**
 
 | Key | Action |
 |---|---|

@@ -13,14 +13,17 @@ import "../components"
 Item {
     id: root
     implicitWidth: 560
-    implicitHeight: 480
+    // Grows and shrinks with the current page's content; longer lists scroll.
+    readonly property int minHeight: 220
+    readonly property int maxHeight: 480
+    implicitHeight: Math.round(Math.min(maxHeight, Math.max(minHeight, keyNav.pageHeight)))
 
     // Driven by shell.qml; replaces window visibility.
     property bool open: false
     signal closeRequested()
 
     property string page: "main"
-    property string activeSubPage: "appearance"
+    property string activeSubPage: "system"
     property var navStack: []
     property string _pendingPage: "main"
     property int selectedIndex: 0
@@ -80,11 +83,9 @@ Item {
     // Device being paired from this page; paired devices get trusted and connected.
     property var btPairingDev: null
     property string btError: ""
-    // Keeps the selection on the same device when the list is rebuilt.
-    property var _btSelectedDev: null
     // Discovery runs while the page is open and stops when it closes, unless
     // something else had already started it.
-    readonly property bool _btPageActive: open && (page === "bluetooth" || page === "bt_device") && btEnabled
+    readonly property bool _btPageActive: open && (page === "connections" || page === "bt_device") && btEnabled
     // Device shown on the detail page, plus PipeWire's view of it.
     property var btDetailDev: null
     property var btCards: ({})
@@ -114,6 +115,25 @@ Item {
         return items
     }
     property bool _btOwnsScan: false
+
+    // Connections page: Wi-Fi networks, then the Bluetooth rows (btItems)
+    readonly property var connItems: {
+        const items = [{ type: "section", label: "Wi-Fi" }]
+        if (root.wifiNetworks.length === 0)
+            items.push({ type: "section", note: true, label: root.wifiScanning ? "Scanning…" : "No networks found" })
+        for (const n of root.wifiNetworks) items.push({ type: "wifi", net: n })
+        items.push({ type: "section", label: "Bluetooth" })
+        if (!root.btAdapter) items.push({ type: "section", note: true, label: "No Bluetooth adapter" })
+        for (const it of root.btItems) items.push(it)
+        return items
+    }
+    // Keeps the selection on the same network / device when the list is rebuilt;
+    // empty while the selection is on the first row, so it stays at the top.
+    property string _connSelectedKey: ""
+    function _connKey(item) {
+        if (!item) return ""
+        return item.net ? "wifi:" + item.net.ssid : item.dev ? "bt:" + item.dev.address : item.type
+    }
     property var wifiNetworks: []
     property bool wifiScanning: false
     property bool wifiPasswordMode: false
@@ -162,6 +182,11 @@ Item {
     property var systemSettingItems: {
         const items = []
         const multi = root.systemMonitors.length > 1
+        items.push({ type: "section", label: "Appearance" })
+        const palette = root.paletteOptions.find(p => p.id === Theme.name)
+        items.push({ type: "nav", id: "palette", label: "Color palette", sub: palette ? palette.label : "Custom", page: "palette" })
+        items.push({ type: "nav", id: "bar", label: "Bar layout", page: "bar" })
+        items.push({ type: "nav", id: "wallpapers", label: "Wallpaper tags", page: "wallpapers" })
         items.push({ type: "section", label: "Displays" })
         for (const m of root.systemMonitors) {
             const mode = m.enabled
@@ -210,12 +235,11 @@ Item {
     onPageChanged: {
         if (page !== "system") root._pendingSystemId = ""
         if (page !== "main") activeSubPage = page
-        if (page === "bluetooth" || page === "bt_device") LibrePods.refresh()
-        if (page === "bluetooth") Qt.callLater(() => root._btSelectedDev = root.btItems[root.selectedIndex]?.dev ?? null)
-        else if (page === "bt_device") btCardsProc.refresh()
+        if (page === "connections" || page === "bt_device") LibrePods.refresh()
+        if (page === "bt_device") btCardsProc.refresh()
         else root.btError = ""
-        if (page === "wifi") { root.wifiScanning = true; wifiListProc.running = true }
-        if (page !== "wifi") { root.wifiPasswordMode = false; root.wifiPasswordInput = ""; root.wifiPendingNetwork = null; root.wifiError = "" }
+        if (page === "connections") { root.wifiScanning = true; wifiListProc.running = true }
+        if (page !== "connections") { root.wifiPasswordMode = false; root.wifiPasswordInput = ""; root.wifiPendingNetwork = null; root.wifiError = "" }
         if (page === "layout") layoutQueryProc.running = true
         if (page === "clipboard") { clipDaemonProc.running = true; clipListProc.running = true }
         if (page === "wallpapers") { loadWpConfigProc.running = false; loadWpConfigProc.running = true }
@@ -272,13 +296,9 @@ Item {
                 .sort((a, b) => (b.score || 0) - (a.score || 0))
         }
         const results = []
-        for (const m of mainItems) {
+        for (const m of mainItems.concat(root.searchOnlyPages)) {
             const s = Math.max(root.fuzzyScore(searchQuery, m.label), root.fuzzyScore(searchQuery, m.id))
-            if (s > 0) results.push({ score: s, type: "menu", label: m.label, id: m.id })
-        }
-        for (const m of appearanceItems) {
-            const s = Math.max(root.fuzzyScore(searchQuery, m.label), root.fuzzyScore(searchQuery, m.id))
-            if (s > 0) results.push({ score: s, type: "menu", label: m.label, id: m.id })
+            if (s > 0) results.push({ score: s, type: "menu", label: m.label, id: m.id, icon: m.icon, parent: m.parent || "" })
         }
         for (const f of wallpaperFiles) {
             const name = f.replace(/\.[^.]+$/, "")
@@ -304,6 +324,20 @@ Item {
             const s = root.fuzzyScore(searchQuery, n.ssid)
             if (s > 0) results.push({ score: s, type: "wifi", label: n.ssid, signal: n.signal, security: n.security, inUse: n.inUse })
         }
+        for (const r of GitRepos.repos) {
+            const s = root.fuzzyScore(searchQuery, r.name)
+            if (s > 0) results.push({ score: s, type: "git_repo", label: r.name, r: r })
+        }
+        for (const st of DockerStatus.stacks) {
+            if (st.name !== "") {
+                const s = root.fuzzyScore(searchQuery, st.name)
+                if (s > 0) results.push({ score: s, type: "docker_stack", label: st.name, s: st })
+            }
+            for (const c of st.containers) {
+                const s = Math.max(root.fuzzyScore(searchQuery, c.name), root.fuzzyScore(searchQuery, c.service), root.fuzzyScore(searchQuery, c.image))
+                if (s > 0) results.push({ score: s, type: "docker_container", label: st.name ? st.name + " / " + (c.service || c.name) : c.name, c: c, stack: st.name })
+            }
+        }
         for (const l of layoutOptions) {
             const s = Math.max(root.fuzzyScore(searchQuery, l.label), root.fuzzyScore(searchQuery, l.desc))
             if (s > 0) results.push({ score: s, type: "layout", label: l.label, id: l.id, desc: l.desc })
@@ -315,7 +349,7 @@ Item {
         for (const s of root.systemSettingItems) {
             if (s.type === "section") continue
             const s2 = Math.max(root.fuzzyScore(searchQuery, s.label), s.type === "scale" ? root.fuzzyScore(searchQuery, "scale " + s.monitor.name) : 0)
-            if (s2 > 0) results.push({ score: s2, type: "system_item", id: s.id, label: s.label, sub: s.sub || "", page: "system", index: root.systemSettingItems.indexOf(s) })
+            if (s2 > 0) results.push({ score: s2, type: "system_item", id: s.id, label: s.label, sub: s.sub || "", page: "system", index: root.systemSettingItems.indexOf(s), nav: s.type === "nav" ? s.page : "" })
         }
         for (const b of root.barModules) {
             const s2 = Math.max(root.fuzzyScore(searchQuery, b.label), root.fuzzyScore(searchQuery, b.id))
@@ -382,6 +416,8 @@ Item {
         { id: "showMemory",     label: "Memory" },
         { id: "showGpu",        label: "GPU" },
         { id: "showInhibit",    label: "Keep awake" },
+        { id: "showGit",        label: "Git repositories" },
+        { id: "showDocker",     label: "Docker" },
         { id: "showTray",       label: "System tray" },
         { id: "showNetwork",    label: "Network" },
         { id: "showBluetooth",  label: "Bluetooth" },
@@ -390,15 +426,21 @@ Item {
     ]
 
     property var mainItems: [
-        { id: "appearance",    label: "Appearance",    icon: "palette" },
         { id: "apps",          label: "Applications",  icon: "apps" },
-        { id: "bluetooth",     label: "Bluetooth",     icon: "bluetooth" },
-        { id: "wifi",          label: "Wi-Fi",         icon: "wifi" },
         { id: "clipboard",     label: "Clipboard",     icon: "clipboard" },
-        { id: "notifications", label: "Notifications", icon: "bell" },
         { id: "emoji",         label: "Emoji",         icon: "emoji" },
-        { id: "system",        label: "System",        icon: "cog" },
+        { id: "notifications", label: "Notifications", icon: "bell" },
+        { id: "connections",   label: "Connections",   icon: "wifi" },
+        { id: "developer",     label: "Developer",     icon: "git" },
+        { id: "system",        label: "Settings",      icon: "cog" },
         { id: "power",         label: "Power",         icon: "power" },
+    ]
+
+    // Pages below the main menu that search can jump straight to
+    readonly property var searchOnlyPages: [
+        { id: "bluetooth", label: "Bluetooth",              icon: "bluetooth" },
+        { id: "wifi",      label: "Wi-Fi",                  icon: "wifi" },
+        { id: "git_repos", label: "Choose Git repositories", icon: "git", parent: "developer" },
     ]
 
     readonly property var powerItems: [
@@ -410,11 +452,56 @@ Item {
         { id: "shutdown",  label: "Shut down", icon: "power",     cmd: ["systemctl", "poweroff"], destructive: true },
     ]
 
-    readonly property var appearanceItems: [
-        { id: "palette",    label: "Color palette",  icon: "palette" },
-        { id: "bar",        label: "Bar layout",     icon: "viewDashboard" },
-        { id: "wallpapers", label: "Wallpaper tags", icon: "tag" },
-    ]
+
+    // Developer page: Git repos under ~/dev, then Docker stacks. The expanded
+    // stack also lists its actions and containers; containers outside compose come last.
+    property string dockerExpanded: ""
+    readonly property var devItems: {
+        const items = [{ type: "section", label: "Git" },
+                       { type: "git_choose", label: "Choose repositories", icon: "pencil" },
+                       { type: "git_fetch",  label: "Fetch remotes",       icon: "refresh" }]
+        for (const r of GitRepos.shown) items.push({ type: "repo", r: r })
+        items.push({ type: "section", label: "Docker" })
+        if (!DockerStatus.available)
+            items.push({ type: "section", note: true, label: "Docker daemon not reachable" })
+        for (const st of DockerStatus.composeStacks) {
+            items.push({ type: "stack", s: st })
+            if (st.name !== root.dockerExpanded) continue
+            const up = DockerStatus.running(st) > 0
+            items.push({ type: "stack_action", s: st, action: up ? "stop" : "start" })
+            if (up) items.push({ type: "stack_action", s: st, action: "restart" })
+            for (const c of st.containers) items.push({ type: "container", c: c, indented: true })
+        }
+        for (const c of DockerStatus.looseContainers) items.push({ type: "container", c: c })
+        return items
+    }
+    // Every repo under ~/dev, for choosing which ones the Developer page and Git bar module show
+    readonly property var gitRepoItems: GitRepos.repos.slice().sort((a, b) => a.name.localeCompare(b.name))
+
+    function dockerStackColor(st) {
+        const r = DockerStatus.running(st)
+        return r === 0 ? Theme.subtext
+             : r < st.containers.length || DockerStatus.unhealthy(st) > 0 ? Theme.yellow
+             : Theme.green
+    }
+    function dockerContainerColor(c) {
+        return c.health === "unhealthy" ? Theme.red
+             : c.state !== "running" ? Theme.subtext
+             : c.health === "starting" ? Theme.yellow : Theme.green
+    }
+    function activateDevItem(item) {
+        if (!item) return
+        if (item.type === "git_choose") keyNav.navigateTo("git_repos")
+        else if (item.type === "git_fetch") GitRepos.fetch()
+        else if (item.type === "repo") { GitRepos.openTerminal(item.r); root.closeRequested() }
+        else if (item.type === "stack") root.dockerExpanded = root.dockerExpanded === item.s.name ? "" : item.s.name
+        else if (item.type === "stack_action") DockerStatus.stackAction(item.s.name, item.action)
+        else if (item.type === "container") DockerStatus.containerAction(item.c.id, item.c.state === "running" ? "stop" : "start")
+    }
+
+    // Poll Git / Docker state while the page is open, even with the bar modules off
+    Binding { target: GitRepos; property: "pageOpen"; value: root.open && (root.page === "developer" || root.page === "git_repos") }
+    Binding { target: DockerStatus; property: "pageOpen"; value: root.open && root.page === "developer" }
 
 
     readonly property var emojiList: [
@@ -702,14 +789,25 @@ Item {
         root.notifyClipboardCopy()
     }
 
+    // "bluetooth" and "wifi" open Connections on that section
+    function _enterPage(pg) {
+        page = pg === "bluetooth" || pg === "wifi" ? "connections" : pg
+        selectedIndex = 0
+        if (pg === "bluetooth") Qt.callLater(() => {
+            selectedIndex = connBluetoothIndex()
+            _connSelectedKey = "bt_power"
+            keyNav.scrollToSelected()
+        })
+        else if (page === "connections" || page === "developer" || page === "system") Qt.callLater(() => keyNav.skipSections())
+    }
+
     function navigate(pg) {
         _pendingPage = pg
         if (open) {
             var _isSearch = (pg === "search")
             immediateSearch = _isSearch
-            page = _isSearch ? "main" : pg
             navStack = []
-            selectedIndex = 0
+            _enterPage(_isSearch ? "main" : pg)
             searchQuery = ""
             vimSearchMode = false
         }
@@ -720,15 +818,16 @@ Item {
             monitorName = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
             var _isSearch = _pendingPage === "search"
             immediateSearch = _isSearch
-            page = _isSearch ? "main" : _pendingPage
             navStack = []
-            selectedIndex = 0
+            _enterPage(_isSearch ? "main" : _pendingPage)
             searchQuery = ""
             vimSearchMode = false
             wifiPasswordMode = false
             wifiPasswordInput = ""
             wifiPendingNetwork = null
             wifiError = ""
+            GitRepos.refresh()
+            DockerStatus.refresh()
             Qt.callLater(() => keyNav.forceActiveFocus())
         } else {
             _pendingPage = "main"
@@ -821,18 +920,29 @@ Item {
         else if (!_btPageActive && _btOwnsScan) btSetScanning(false)
     }
 
-    onBtItemsChanged: {
-        if (page !== "bluetooth") return
-        if (_btSelectedDev) {
-            const i = btItems.findIndex(it => it.dev === _btSelectedDev)
-            if (i >= 0) selectedIndex = i
-        }
-        selectedIndex = Math.min(selectedIndex, btItems.length - 1)
-        while (btItems[selectedIndex]?.type === "section") selectedIndex++
-        Qt.callLater(() => btListView.positionViewAtIndex(selectedIndex, ListView.Contain))
+    function _connFirstRow() {
+        const i = connItems.findIndex(it => it.type !== "section")
+        return i >= 0 ? i : 0
     }
 
-    onSelectedIndexChanged: if (page === "bluetooth") _btSelectedDev = btItems[selectedIndex]?.dev ?? null
+    onConnItemsChanged: {
+        if (page !== "connections") return
+        const key = _connSelectedKey
+        const i = key ? connItems.findIndex(it => _connKey(it) === key) : -1
+        selectedIndex = i >= 0 ? i : key ? Math.min(selectedIndex, connItems.length - 1) : _connFirstRow()
+        while (selectedIndex < connItems.length - 1 && connItems[selectedIndex]?.type === "section") selectedIndex++
+        _connSelectedKey = key
+        Qt.callLater(() => connListView.positionViewAtIndex(selectedIndex, ListView.Contain))
+    }
+
+    onSelectedIndexChanged: if (page === "connections")
+        _connSelectedKey = selectedIndex === _connFirstRow() ? "" : _connKey(connItems[selectedIndex])
+
+    // Index of the first Bluetooth row, for opening the page on Bluetooth.
+    function connBluetoothIndex() {
+        const i = connItems.findIndex(it => it.type === "bt_power")
+        return i >= 0 ? i : 0
+    }
 
     // Enter on a device: pair it if new, otherwise connect or disconnect.
     function btActivate(d) {
@@ -863,7 +973,7 @@ Item {
 
     // True when Right / l should open the selected device's detail page.
     function isBtNav() {
-        const item = root.page === "bluetooth" ? root.btItems[root.selectedIndex] : null
+        const item = root.page === "connections" ? root.connItems[root.selectedIndex] : null
         return !!item && item.type === "bt_device" && (item.dev.paired || item.dev.connected)
     }
 
@@ -1014,6 +1124,24 @@ Item {
         onRunningChanged: {
             if (!running) { root.wifiScanning = true; wifiListProc.running = true }
         }
+    }
+
+    // Enter on a network: connect, disconnect, or ask for its password first.
+    function activateWifi(net) {
+        if (!net) return
+        if (net.inUse || net.security === "" || net.known) {
+            root.connectWifi(net)
+        } else {
+            root.wifiPendingNetwork = net
+            root.wifiPasswordInput = ""
+            root.wifiPasswordMode = true
+        }
+    }
+
+    function rescanWifi() {
+        root.wifiScanning = true
+        wifiRescanProc.running = false
+        wifiRescanProc.running = true
     }
 
     function connectWifi(network) {
@@ -1815,13 +1943,41 @@ Item {
             NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
         }
 
-        readonly property var level2Pages: ["palette", "bar", "layout", "monitor_layout", "wallpapers", "bt_device"]
+        // Height the current page wants: its list's content below the list's
+        // top, plus the bottom margin and any hint line under it.
+        function listHeight(list, footer) {
+            return list.y + list.contentHeight + 8 + (footer && footer.visible ? footer.height : 0)
+        }
+        readonly property real pageHeight: {
+            if (searchActive) return listHeight(searchList)
+            switch (root.page) {
+            case "main":          return listHeight(mainList)
+            case "apps":          return listHeight(appListView)
+            case "connections":   return root.wifiPasswordMode ? 320 : listHeight(connListView, connHint)
+            case "clipboard":     return listHeight(clipListView)
+            case "notifications": return listHeight(notifListView)
+            case "system":        return listHeight(sysListView)
+            case "power":         return listHeight(powerListView)
+            case "developer":     return listHeight(devListView, devHint)
+            case "emoji":         return listHeight(emojiListView)
+            case "bt_device":     return listHeight(btDetailList)
+            case "layout":        return listHeight(layoutList)
+            case "palette":       return listHeight(paletteList)
+            case "bar":           return listHeight(barListView)
+            case "git_repos":     return listHeight(gitRepoList)
+            case "wallpapers":    return wpTagsColumn.y + wpTagsColumn.implicitHeight + 8
+            default:              return root.maxHeight
+            }
+        }
+
+        readonly property var level2Pages: ["palette", "bar", "layout", "monitor_layout", "wallpapers", "bt_device", "git_repos"]
         property real subOffset: level2Pages.indexOf(root.page) >= 0 ? 1.0 : 0.0
         Behavior on subOffset {
             NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
         }
 
-        property real searchOpacity: (root.searchQuery !== "" || root.immediateSearch || (Theme.vimBinds && root.vimSearchMode)) ? 1.0 : 0.0
+        readonly property bool searchActive: root.searchQuery !== "" || root.immediateSearch || (Theme.vimBinds && root.vimSearchMode)
+        property real searchOpacity: searchActive ? 1.0 : 0.0
         Behavior on searchOpacity {
             NumberAnimation { duration: 140; easing.type: Easing.InOutQuad }
         }
@@ -1914,11 +2070,7 @@ Item {
                     root.saveMainItems()
                     mainList.positionViewAtIndex(Math.max(root.selectedIndex - 1, 0), ListView.Contain)
                 } else if (root.selectedIndex > 0) {
-                    const sectionItems = root.page === "palette"   ? root.paletteOptions
-                                       : root.page === "system"    ? root.systemSettingItems
-                                       : root.page === "bluetooth" ? root.btItems
-                                       : root.page === "bt_device" ? root.btDetailItems
-                                       : null
+                    const sectionItems = keyNav.sectionedItems()
                     let target = root.selectedIndex - 1
                     while (target > 0 && sectionItems && sectionItems[target]?.type === "section")
                         target--
@@ -1927,22 +2079,22 @@ Item {
                     const upScroll = Math.max(root.selectedIndex - 1, 0)
                     if (root.page === "main")
                         mainList.positionViewAtIndex(upScroll, ListView.Contain)
-                    else if (root.page === "appearance")
-                        appearanceList.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "palette")
                         paletteList.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "apps")
                         appListView.positionViewAtIndex(upScroll, ListView.Contain)
-                    else if (root.page === "bluetooth")
-                        btListView.positionViewAtIndex(upScroll, ListView.Contain)
+                    else if (root.page === "connections")
+                        connListView.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "bt_device")
                         btDetailList.positionViewAtIndex(upScroll, ListView.Contain)
-                    else if (root.page === "wifi")
-                        wifiListView.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "layout")
                         layoutList.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "bar")
                         barListView.positionViewAtIndex(upScroll, ListView.Contain)
+                    else if (root.page === "git_repos")
+                        gitRepoList.positionViewAtIndex(upScroll, ListView.Contain)
+                    else if (root.page === "developer")
+                        devListView.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "clipboard")
                         clipListView.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "notifications")
@@ -1967,14 +2119,14 @@ Item {
                 }
                 const shiftHeld = (event.modifiers & Qt.ShiftModifier) !== 0
                 const maxIdx = root.page === "main"          ? root.mainItems.length - 1
-                             : root.page === "appearance"     ? root.appearanceItems.length - 1
                              : root.page === "palette"        ? root.paletteOptions.length - 1
                              : root.page === "apps"           ? Math.max(0, root.appsList.length - 1)
-                             : root.page === "bluetooth"      ? root.btItems.length - 1
+                             : root.page === "connections"    ? root.connItems.length - 1
                              : root.page === "bt_device"      ? root.btDetailItems.length - 1
-                             : root.page === "wifi"           ? Math.max(0, root.wifiNetworks.length - 1)
                              : root.page === "layout"         ? root.layoutOptions.length - 1
                              : root.page === "bar"            ? Math.max(0, root.barModules.length - 1)
+                             : root.page === "git_repos"      ? Math.max(0, root.gitRepoItems.length - 1)
+                             : root.page === "developer"      ? root.devItems.length - 1
                              : root.page === "clipboard"      ? Math.max(0, root.clipboardItems.length - 1)
                              : root.page === "notifications"  ? Math.max(0, notifListView.count - 1)
                              : root.page === "system"         ? Math.max(0, root.systemSettingItems.length - 1)
@@ -1997,32 +2149,30 @@ Item {
                     mainList.positionViewAtIndex(root.selectedIndex + 1, ListView.Contain)
                 } else if (root.selectedIndex < maxIdx) {
                     root.selectedIndex++
-                    while ((root.page === "system" && root.systemSettingItems[root.selectedIndex]?.type === "section") ||
-                           (root.page === "palette" && root.paletteOptions[root.selectedIndex]?.type === "section") ||
-                           (root.page === "bluetooth" && root.btItems[root.selectedIndex]?.type === "section") ||
-                           (root.page === "bt_device" && root.btDetailItems[root.selectedIndex]?.type === "section")) {
+                    const sectionItems = keyNav.sectionedItems()
+                    while (sectionItems && sectionItems[root.selectedIndex]?.type === "section") {
                         if (root.selectedIndex < maxIdx) root.selectedIndex++
                         else break
                     }
                     const downScroll = root.selectedIndex + 1
                     if (root.page === "main")
                         mainList.positionViewAtIndex(downScroll, ListView.Contain)
-                    else if (root.page === "appearance")
-                        appearanceList.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "palette")
                         paletteList.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "apps")
                         appListView.positionViewAtIndex(downScroll, ListView.Contain)
-                    else if (root.page === "bluetooth")
-                        btListView.positionViewAtIndex(downScroll, ListView.Contain)
+                    else if (root.page === "connections")
+                        connListView.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "bt_device")
                         btDetailList.positionViewAtIndex(downScroll, ListView.Contain)
-                    else if (root.page === "wifi")
-                        wifiListView.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "layout")
                         layoutList.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "bar")
                         barListView.positionViewAtIndex(downScroll, ListView.Contain)
+                    else if (root.page === "git_repos")
+                        gitRepoList.positionViewAtIndex(downScroll, ListView.Contain)
+                    else if (root.page === "developer")
+                        devListView.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "clipboard")
                         clipListView.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "notifications")
@@ -2063,11 +2213,18 @@ Item {
                         return
                     }
                     if (event.key === Qt.Key_Right && root.isBtNav()) {
-                        root.btOpenDetail(root.btItems[root.selectedIndex].dev)
+                        root.btOpenDetail(root.connItems[root.selectedIndex].dev)
                         event.accepted = true
                         return
                     }
-                    if (event.key === Qt.Key_Right && (root.page === "main" || root.page === "appearance" || root.isSystemNav())) {
+                    if (event.key === Qt.Key_Right && root.page === "developer") {
+                        const item = root.devItems[root.selectedIndex]
+                        if (item && (item.type === "git_choose" || (item.type === "stack" && root.dockerExpanded !== item.s.name)))
+                            root.activateDevItem(item)
+                        event.accepted = true
+                        return
+                    }
+                    if (event.key === Qt.Key_Right && (root.page === "main" || root.isSystemNav())) {
                         activateItem()
                         event.accepted = true
                         return
@@ -2105,11 +2262,11 @@ Item {
                         return
                     }
                     if (root.isBtNav()) {
-                        root.btOpenDetail(root.btItems[root.selectedIndex].dev)
+                        root.btOpenDetail(root.connItems[root.selectedIndex].dev)
                         event.accepted = true
                         return
                     }
-                    if (root.page === "main" || root.page === "appearance" || root.isSystemNav()) {
+                    if (root.page === "main" || root.isSystemNav()) {
                         activateItem()
                         event.accepted = true
                         return
@@ -2143,31 +2300,18 @@ Item {
                 }
             }
 
-            if (root.page === "bluetooth" && !inSearch) {
+            // R and Del act on the section the selection is in
+            if (root.page === "connections" && !inSearch) {
+                const item = root.connItems[root.selectedIndex]
                 if (event.key === Qt.Key_R) {
-                    root.btSetScanning(!root.btScanning)
+                    if (item && item.type === "wifi") root.rescanWifi()
+                    else root.btSetScanning(!root.btScanning)
                     event.accepted = true
                     return
                 }
                 if (event.key === Qt.Key_Delete) {
-                    const item = root.btItems[root.selectedIndex]
-                    if (item && item.type === "bt_device") root.btForget(item.dev)
-                    event.accepted = true
-                    return
-                }
-            }
-
-            if (root.page === "wifi" && !inSearch) {
-                if (event.key === Qt.Key_R) {
-                    root.wifiScanning = true
-                    wifiRescanProc.running = false
-                    wifiRescanProc.running = true
-                    event.accepted = true
-                    return
-                }
-                if (event.key === Qt.Key_Delete) {
-                    const net = root.wifiNetworks[root.selectedIndex]
-                    if (net && net.known) root.forgetWifi(net)
+                    if (item && item.type === "wifi" && item.net.known) root.forgetWifi(item.net)
+                    else if (item && item.type === "bt_device") root.btForget(item.dev)
                     event.accepted = true
                     return
                 }
@@ -2191,15 +2335,25 @@ Item {
                 appsProc.running = false
                 appsProc.running = true
             }
-            Qt.callLater(function() {
-                const sectionItems = root.page === "palette" ? root.paletteOptions
-                                   : root.page === "system"  ? root.systemSettingItems
-                                   : null
-                if (sectionItems) {
-                    while (root.selectedIndex < sectionItems.length && sectionItems[root.selectedIndex]?.type === "section")
-                        root.selectedIndex++
-                }
-            })
+            Qt.callLater(skipSections)
+        }
+
+        // Item list of the current page when it has section rows, else null
+        function sectionedItems() {
+            return root.page === "palette"     ? root.paletteOptions
+                 : root.page === "system"      ? root.systemSettingItems
+                 : root.page === "connections" ? root.connItems
+                 : root.page === "bt_device"   ? root.btDetailItems
+                 : root.page === "developer"   ? root.devItems
+                 : null
+        }
+
+        // Moves the selection off a section row onto the next real row
+        function skipSections() {
+            const items = sectionedItems()
+            if (!items) return
+            while (root.selectedIndex < items.length - 1 && items[root.selectedIndex]?.type === "section")
+                root.selectedIndex++
         }
 
         function goBack() {
@@ -2219,30 +2373,18 @@ Item {
             if (root.page === "main") {
                 const item = root.mainItems[root.selectedIndex]
                 if (item) navigateTo(item.id)
-            } else if (root.page === "appearance") {
-                const item = root.appearanceItems[root.selectedIndex]
-                if (item) navigateTo(item.id)
             } else if (root.page === "palette") {
                 const palette = root.paletteOptions[root.selectedIndex]
                 if (palette && palette.type !== "section") Theme.name = palette.id
             } else if (root.page === "apps") {
                 const app = root.appsList[root.selectedIndex]
                 if (app) { root.launchApp(app.exec, app.terminal); root.closeRequested() }
-            } else if (root.page === "bluetooth") {
-                root.btActivateItem(root.btItems[root.selectedIndex])
+            } else if (root.page === "connections") {
+                const item = root.connItems[root.selectedIndex]
+                if (item && item.type === "wifi") root.activateWifi(item.net)
+                else root.btActivateItem(item)
             } else if (root.page === "bt_device") {
                 root.btActivateDetailItem(root.btDetailItems[root.selectedIndex])
-            } else if (root.page === "wifi") {
-                const net = root.wifiNetworks[root.selectedIndex]
-                if (net) {
-                    if (net.inUse || net.security === "" || net.known) {
-                        root.connectWifi(net)
-                    } else {
-                        root.wifiPendingNetwork = net
-                        root.wifiPasswordInput = ""
-                        root.wifiPasswordMode = true
-                    }
-                }
             } else if (root.page === "wallpapers") {
                 if (root.selectedIndex === 1) {
                     root.wpHintsInput = root.wpTagHints
@@ -2258,6 +2400,11 @@ Item {
             } else if (root.page === "bar") {
                 const mod = root.barModules[root.selectedIndex]
                 if (mod) root.toggleBarModule(mod.id)
+            } else if (root.page === "git_repos") {
+                const r = root.gitRepoItems[root.selectedIndex]
+                if (r) GitRepos.setHidden(r.name, GitRepos.hidden.indexOf(r.name) < 0)
+            } else if (root.page === "developer") {
+                root.activateDevItem(root.devItems[root.selectedIndex])
             } else if (root.page === "clipboard") {
                 const item = root.clipboardItems[root.selectedIndex]
                 if (item) { root.copyClipboardItem(item.line); root.closeRequested() }
@@ -2315,14 +2462,34 @@ Item {
                     root.wifiPasswordInput = ""
                     root.wifiPasswordMode = true
                     root.searchQuery = ""
-                    root.page = "wifi"
+                    root.page = "connections"
                 }
                 return
             }
             else if (result.type === "layout") { root.applyLayout(result.id) }
-            else if (result.type === "menu") { root.page = result.id; root.selectedIndex = 0 }
+            else if (result.type === "menu") {
+                root._enterPage(result.id)
+                if (result.parent) root.navStack = [{ page: result.parent, index: 0 }]
+            }
+            else if (result.type === "git_repo") { GitRepos.openTerminal(result.r); root.closeRequested(); return }
+            else if (result.type === "docker_stack" || result.type === "docker_container") {
+                root.page = "developer"
+                root.dockerExpanded = result.type === "docker_stack" ? result.s.name : result.stack
+                Qt.callLater(() => {
+                    const i = result.type === "docker_stack"
+                        ? root.devItems.findIndex(it => it.type === "stack" && it.s.name === result.s.name)
+                        : root.devItems.findIndex(it => it.type === "container" && it.c.id === result.c.id)
+                    root.selectedIndex = Math.max(0, i)
+                    scrollToSelected()
+                })
+            }
             else if (result.type === "clipboard") { root.copyClipboardItem(result.line); root.closeRequested(); return }
             else if (result.type === "emoji") { root.copyEmoji(result.e); root.closeRequested(); return }
+            else if (result.type === "system_item" && result.nav !== "") {
+                root.page = result.nav
+                root.selectedIndex = 0
+                root.navStack = [{ page: "system", index: result.index }]
+            }
             else if (result.type === "system_item") {
                 root._pendingSystemId = result.id
                 root.page = result.page
@@ -2339,12 +2506,12 @@ Item {
         function scrollToSelected() {
             const idx = root.selectedIndex
             if (root.page === "main")           mainList.positionViewAtIndex(idx, ListView.Contain)
-            else if (root.page === "appearance") appearanceList.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "system")     sysListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "bar")        barListView.positionViewAtIndex(idx, ListView.Contain)
+            else if (root.page === "git_repos")  gitRepoList.positionViewAtIndex(idx, ListView.Contain)
+            else if (root.page === "developer")  devListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "apps")       appListView.positionViewAtIndex(idx, ListView.Contain)
-            else if (root.page === "bluetooth")  btListView.positionViewAtIndex(idx, ListView.Contain)
-            else if (root.page === "wifi")       wifiListView.positionViewAtIndex(idx, ListView.Contain)
+            else if (root.page === "connections") connListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "palette")    paletteList.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "power")      powerListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "notifications") notifListView.positionViewAtIndex(idx, ListView.Contain)
@@ -2396,36 +2563,6 @@ Item {
                 height: parent.height
                 x: -parent.width * keyNav.subOffset
 
-            // ── Appearance ────────────────────────────────────
-            Item {
-                anchors.fill: parent
-                visible: root.activeSubPage === "appearance"
-
-                PageHeader {
-                    id: appearanceHeader
-                    title: "Appearance"
-                    onBackClicked: keyNav.goBack()
-                }
-
-                ListView {
-                    id: appearanceList
-                    anchors { left: parent.left; right: parent.right; top: appearanceHeader.bottom; bottom: parent.bottom; topMargin: 8 }
-                    model: root.appearanceItems
-                    clip: true
-                    interactive: false
-
-                    delegate: ListRow {
-                        required property var modelData
-                        required property int index
-                        selected: root.selectedIndex === index
-                        icon: modelData.icon
-                        label: modelData.label
-                        chevron: true
-                        onClicked: { root.selectedIndex = index; keyNav.activateItem() }
-                    }
-                }
-            }
-
             // ── Applications ───────────────────────────────────
             Item {
                 anchors.fill: parent
@@ -2473,67 +2610,105 @@ Item {
                 }
             }
 
-            // ── Bluetooth ──────────────────────────────────────
+            // ── Connections (Wi-Fi + Bluetooth) ───────────────
             Item {
                 anchors.fill: parent
-                visible: root.activeSubPage === "bluetooth"
+                visible: root.activeSubPage === "connections"
 
                 PageHeader {
-                    id: btHeader
-                    title: "Bluetooth"
-                    detail: !root.btAdapter ? ""
-                          : !root.btEnabled ? "Off"
-                          : root.btScanning ? "Searching…"
-                          : root.btPaired.length + " paired"
+                    id: connHeader
+                    title: "Connections"
+                    detail: root.wifiScanning || root.btScanning ? "Scanning…"
+                          : (root.wifiNetworks.find(n => n.inUse)?.ssid ?? "Wi-Fi off")
+                            + (root.btEnabled ? " · " + root.btPaired.filter(d => d.connected).length + " Bluetooth connected" : "")
                     onBackClicked: keyNav.goBack()
                 }
 
-                EmptyState {
-                    anchors.centerIn: parent
-                    visible: !root.btAdapter
-                    icon: "bluetoothOff"
-                    text: "No Bluetooth adapter"
-                }
-
                 ListView {
-                    id: btListView
-                    anchors { left: parent.left; right: parent.right; top: btHeader.bottom; bottom: btHint.top; topMargin: 8 }
-                    model: root.btItems
+                    id: connListView
+                    anchors { left: parent.left; right: parent.right; top: connHeader.bottom; bottom: connHint.top; topMargin: 8 }
+                    model: root.connItems
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    visible: !!root.btAdapter
+                    visible: !root.wifiPasswordMode
 
                     delegate: Loader {
-                        id: btDelegate
+                        id: connDelegate
                         required property var modelData
                         required property int index
-                        width: btListView.width
-                        sourceComponent: modelData.type === "section" ? btSection : btRow
+                        width: connListView.width
+                        sourceComponent: modelData.type === "section" ? connSection
+                                       : modelData.type === "wifi" ? connWifiRow
+                                       : connBtRow
 
                         Component {
-                            id: btSection
+                            id: connSection
                             Item {
-                                width: btListView.width
-                                height: 40
+                                width: connListView.width
+                                height: connDelegate.modelData.note ? 32 : 40
                                 SectionLabel {
+                                    visible: !connDelegate.modelData.note
                                     anchors { left: parent.left; leftMargin: 20; bottom: parent.bottom; bottomMargin: 6 }
-                                    text: btDelegate.modelData.label
+                                    text: connDelegate.modelData.label
+                                }
+                                Label {
+                                    visible: !!connDelegate.modelData.note
+                                    anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
+                                    text: connDelegate.modelData.label
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.textSm
                                 }
                             }
                         }
 
                         Component {
-                            id: btRow
+                            id: connWifiRow
+                            ListRow {
+                                id: wifiRow
+                                readonly property var net: connDelegate.modelData.net
+                                width: connListView.width
+                                selected: root.selectedIndex === connDelegate.index
+                                icon: "wifi"
+                                iconColor: net.inUse ? Theme.accent : Theme.subtext
+                                label: net.ssid
+                                sublabel: net.inUse ? "Connected"
+                                        : net.known ? "Saved"
+                                        : net.security !== "" ? "Secured" : "Open"
+                                onClicked: { root.selectedIndex = connDelegate.index; keyNav.activateItem() }
+
+                                Row {
+                                    id: wifiBars
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 2
+                                    readonly property int level: wifiRow.net.signal >= 75 ? 4 : wifiRow.net.signal >= 50 ? 3 : wifiRow.net.signal >= 25 ? 2 : 1
+                                    readonly property bool inUse: wifiRow.net.inUse
+                                    Repeater {
+                                        model: 4
+                                        Rectangle {
+                                            required property int index
+                                            anchors.bottom: parent.bottom
+                                            width: 3
+                                            height: 4 + index * 3
+                                            radius: 1
+                                            color: index < wifiBars.level ? (wifiBars.inUse ? Theme.accent : Theme.text) : Theme.track
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: connBtRow
                             ListRow {
                                 id: row
-                                readonly property var entry: btDelegate.modelData
+                                readonly property var entry: connDelegate.modelData
                                 readonly property string kind: entry.type
                                 readonly property var dev: entry.dev ?? null
                                 readonly property bool busy: dev !== null && (dev.pairing
                                     || dev.state === BluetoothDeviceState.Connecting
                                     || dev.state === BluetoothDeviceState.Disconnecting)
-                                width: btListView.width
-                                selected: root.selectedIndex === btDelegate.index
+                                width: connListView.width
+                                selected: root.selectedIndex === connDelegate.index
                                 icon: kind === "bt_power" ? (root.btEnabled ? "bluetooth" : "bluetoothOff")
                                     : kind === "bt_scan" ? "radar"
                                     : kind === "bt_discoverable" ? "eye"
@@ -2551,7 +2726,7 @@ Item {
                                         : dev.connected ? "Connected"
                                         : dev.paired ? "Paired"
                                         : "Available"
-                                onClicked: { root.selectedIndex = btDelegate.index; root.btActivateItem(entry) }
+                                onClicked: { root.selectedIndex = connDelegate.index; root.btActivateItem(entry) }
 
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter
@@ -2600,7 +2775,7 @@ Item {
                                            : row.kind === "bt_scan" ? root.btScanning
                                            : row.kind === "bt_discoverable" ? root.btAdapter.discoverable
                                            : false
-                                    onToggled: { root.selectedIndex = btDelegate.index; root.btActivateItem(row.entry) }
+                                    onToggled: { root.selectedIndex = connDelegate.index; root.btActivateItem(row.entry) }
                                 }
                             }
                         }
@@ -2608,86 +2783,21 @@ Item {
                 }
 
                 Label {
-                    id: btHint
-                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 20; rightMargin: 20 }
-                    height: visible ? 36 : 0
-                    visible: !!root.btAdapter
-                    text: root.btError !== "" ? root.btError : "Enter to connect · → details · R to search · Del to forget"
-                    color: root.btError !== "" ? Theme.red : Theme.subtext
-                    font.pixelSize: Theme.textXs
-                    elide: Text.ElideRight
-                }
-            }
-
-            // ── WiFi ──────────────────────────────────────────
-            Item {
-                anchors.fill: parent
-                visible: root.activeSubPage === "wifi"
-
-                PageHeader {
-                    id: wifiHeader
-                    title: "Wi-Fi"
-                    detail: root.wifiScanning ? "Scanning…" : root.wifiNetworks.length + " networks"
-                    onBackClicked: keyNav.goBack()
-                }
-
-                EmptyState {
-                    anchors.centerIn: parent
-                    visible: !root.wifiScanning && root.wifiNetworks.length === 0 && !root.wifiPasswordMode
-                    icon: "wifiOff"
-                    text: "No networks found"
-                }
-
-                ListView {
-                    id: wifiListView
-                    anchors { left: parent.left; right: parent.right; top: wifiHeader.bottom; bottom: wifiHint.top; topMargin: 8 }
-                    model: root.wifiNetworks
-                    clip: true
-                    visible: root.wifiNetworks.length > 0 && !root.wifiPasswordMode
-
-                    delegate: ListRow {
-                        required property var modelData
-                        required property int index
-                        selected: root.selectedIndex === index
-                        label: modelData.ssid
-                        sublabel: modelData.inUse ? "Connected"
-                                : modelData.known ? "Saved"
-                                : modelData.security !== "" ? "Secured" : "Open"
-                        onClicked: { root.selectedIndex = index; keyNav.activateItem() }
-
-                        Row {
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 2
-                            Repeater {
-                                model: 4
-                                Rectangle {
-                                    required property int index
-                                    anchors.bottom: parent.bottom
-                                    width: 3
-                                    height: 4 + index * 3
-                                    radius: 1
-                                    readonly property int level: modelData.signal >= 75 ? 4 : modelData.signal >= 50 ? 3 : modelData.signal >= 25 ? 2 : 1
-                                    color: index < level ? (modelData.inUse ? Theme.accent : Theme.text) : Theme.track
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Label {
-                    id: wifiHint
+                    id: connHint
                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 20; rightMargin: 20 }
                     height: visible ? 36 : 0
                     visible: !root.wifiPasswordMode
-                    text: root.wifiError !== "" ? root.wifiError : "Enter to connect · R to rescan · Del to forget"
-                    color: root.wifiError !== "" ? Theme.red : Theme.subtext
+                    text: root.btError !== "" ? root.btError
+                        : root.wifiError !== "" ? root.wifiError
+                        : "Enter to connect · → device details · R to scan · Del to forget"
+                    color: root.btError !== "" || root.wifiError !== "" ? Theme.red : Theme.subtext
                     font.pixelSize: Theme.textXs
                     elide: Text.ElideRight
                 }
 
                 // Password prompt
                 Item {
-                    anchors { left: parent.left; right: parent.right; top: wifiHeader.bottom; bottom: parent.bottom }
+                    anchors { left: parent.left; right: parent.right; top: connHeader.bottom; bottom: parent.bottom }
                     visible: root.wifiPasswordMode
 
                     Column {
@@ -2951,7 +3061,7 @@ Item {
 
                 PageHeader {
                     id: sysHeader
-                    title: "System"
+                    title: "Settings"
                     onBackClicked: keyNav.goBack()
                 }
 
@@ -3111,6 +3221,178 @@ Item {
                         labelColor: modelData.destructive ? Theme.red : Theme.text
                         onClicked: { root.selectedIndex = index; root.runPowerAction(modelData) }
                     }
+                }
+            }
+
+            // ── Developer (Git + Docker) ──────────────────────
+            Item {
+                anchors.fill: parent
+                visible: root.activeSubPage === "developer"
+
+                PageHeader {
+                    id: devHeader
+                    title: "Developer"
+                    detail: (GitRepos.fetching ? "Fetching…"
+                             : GitRepos.attentionCount === 0 ? "Repos clean"
+                             : GitRepos.attentionCount + " repos need attention")
+                          + (DockerStatus.available ? " · " + DockerStatus.runningStacks + " of " + DockerStatus.composeStacks.length + " stacks up" : "")
+                    onBackClicked: keyNav.goBack()
+                }
+
+                ListView {
+                    id: devListView
+                    anchors { left: parent.left; right: parent.right; top: devHeader.bottom; bottom: devHint.top; topMargin: 8 }
+                    model: root.devItems
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    delegate: Loader {
+                        id: devDelegate
+                        required property var modelData
+                        required property int index
+                        width: devListView.width
+                        sourceComponent: modelData.type === "section" ? devSection : devRowComp
+
+                        Component {
+                            id: devSection
+                            Item {
+                                width: devListView.width
+                                height: devDelegate.modelData.note ? 32 : 40
+                                SectionLabel {
+                                    visible: !devDelegate.modelData.note
+                                    anchors { left: parent.left; leftMargin: 20; bottom: parent.bottom; bottomMargin: 6 }
+                                    text: devDelegate.modelData.label
+                                }
+                                Label {
+                                    visible: !!devDelegate.modelData.note
+                                    anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
+                                    text: devDelegate.modelData.label
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.textSm
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: devRowComp
+                            ListRow {
+                                id: devRow
+                                readonly property var modelData: devDelegate.modelData
+                                readonly property string kind: modelData.type
+                                readonly property var r: modelData.r ?? null
+                                readonly property var st: modelData.s ?? null
+                                readonly property var c: modelData.c ?? null
+                                readonly property bool isDocker: kind === "stack" || kind === "stack_action" || kind === "container"
+                                readonly property bool busy: kind === "container" ? DockerStatus.isPending(c.id)
+                                                           : st ? DockerStatus.isPending(st.name) : false
+                                width: devListView.width
+                                selected: root.selectedIndex === devDelegate.index
+                                icon: kind === "repo" ? "git"
+                                    : kind === "stack" ? "docker"
+                                    : kind === "stack_action" ? (modelData.action === "stop" ? "stop" : modelData.action === "start" ? "play" : "restart")
+                                    : kind === "container" ? ""
+                                    : modelData.icon
+                                iconColor: kind === "repo" ? (GitRepos.needsAttention(r) ? Theme.yellow : Theme.subtext)
+                                         : kind === "stack" ? root.dockerStackColor(st)
+                                         : Theme.subtext
+                                leading: kind === "container" ? containerDot : null
+                                label: kind === "repo" ? r.name
+                                     : kind === "stack" ? st.name
+                                     : kind === "stack_action" ? (modelData.action === "stop" ? "Stop stack" : modelData.action === "start" ? "Start stack" : "Restart stack")
+                                     : kind === "container" ? (c.service || c.name)
+                                     : modelData.label
+                                labelColor: kind === "stack" && DockerStatus.running(st) === 0 ? Theme.subtext
+                                          : kind === "container" && c.state !== "running" ? Theme.subtext
+                                          : Theme.text
+                                sublabel: kind === "repo" ? r.branch + (r.upstream ? "" : " · no upstream")
+                                        : kind === "stack" ? st.dir
+                                        : kind === "git_fetch" && GitRepos.fetching ? "Fetching…"
+                                        : ""
+                                chevron: kind === "git_choose"
+                                onClicked: { root.selectedIndex = devDelegate.index; keyNav.activateItem() }
+
+                                Label {
+                                    visible: !!devRow.r && devRow.r.error !== ""
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: devRow.r ? devRow.r.error : ""
+                                    color: Theme.red
+                                    font.pixelSize: Theme.textXs
+                                }
+                                Repeater {
+                                    model: !devRow.r ? []
+                                        : [["pencil", devRow.r.changed + devRow.r.untracked, Theme.yellow, "changed"],
+                                           ["arrowUp", devRow.r.ahead, Theme.accent, "to push"],
+                                           ["arrowDown", devRow.r.behind, Theme.red, "to pull"]].filter(b => b[1] > 0)
+                                    Row {
+                                        required property var modelData
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 2
+                                        Icon {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            name: parent.modelData[0]
+                                            size: 14
+                                            color: parent.modelData[2]
+                                        }
+                                        Label {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: parent.modelData[1] + " " + parent.modelData[3]
+                                            color: parent.modelData[2]
+                                            font.pixelSize: Theme.textSm
+                                        }
+                                    }
+                                }
+                                Icon {
+                                    visible: !!devRow.r && !GitRepos.needsAttention(devRow.r) && devRow.r.error === ""
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "check"
+                                    size: 16
+                                    color: Theme.alpha(Theme.green, 0.7)
+                                }
+                                Component {
+                                    id: containerDot
+                                    Item {
+                                        width: devRow.modelData.indented ? 32 : 16
+                                        height: 16
+                                        Rectangle {
+                                            anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
+                                            width: 8; height: 8; radius: 4
+                                            color: root.dockerContainerColor(devRow.c)
+                                        }
+                                    }
+                                }
+
+                                Label {
+                                    visible: devRow.isDocker
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: devRow.busy ? "Working…"
+                                        : devRow.kind === "stack" ? DockerStatus.running(devRow.st) + "/" + devRow.st.containers.length + " running"
+                                        : devRow.kind === "container"
+                                            ? (devRow.c.health === "unhealthy" ? "unhealthy · " : "") + devRow.c.status
+                                        : ""
+                                    color: devRow.kind === "container" && devRow.c.health === "unhealthy" ? Theme.red : Theme.subtext
+                                    font.pixelSize: Theme.textSm
+                                }
+                                Icon {
+                                    visible: devRow.kind === "stack"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "chevronRight"
+                                    size: 14
+                                    color: Theme.subtext
+                                    rotation: devRow.st && root.dockerExpanded === devRow.st.name ? 90 : 0
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Label {
+                    id: devHint
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 20; rightMargin: 20 }
+                    height: 36
+                    text: "Enter on a repo opens a terminal · Enter or → expands a stack"
+                    color: Theme.subtext
+                    font.pixelSize: Theme.textXs
+                    elide: Text.ElideRight
                 }
             }
 
@@ -3624,6 +3906,51 @@ Item {
                 }
             }
 
+            // ── Choose Git repositories ───────────────────────────
+            Item {
+                anchors.fill: parent
+                visible: root.activeSubPage === "git_repos"
+
+                PageHeader {
+                    id: gitReposHeader
+                    title: "Choose repositories"
+                    detail: GitRepos.shown.length + " of " + GitRepos.repos.length + " shown"
+                    onBackClicked: keyNav.goBack()
+                }
+
+                ListView {
+                    id: gitRepoList
+                    anchors { left: parent.left; right: parent.right; top: gitReposHeader.bottom; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
+                    model: root.gitRepoItems
+                    clip: true
+
+                    delegate: ListRow {
+                        id: gitRepoRow
+                        required property var modelData
+                        required property int index
+                        readonly property bool shown: GitRepos.hidden.indexOf(modelData.name) < 0
+                        selected: root.selectedIndex === index
+                        icon: "git"
+                        label: modelData.name
+                        labelColor: shown ? Theme.text : Theme.subtext
+                        onClicked: { root.selectedIndex = index; keyNav.activateItem() }
+
+                        Toggle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            checked: gitRepoRow.shown
+                            interactive: false
+                        }
+                    }
+                }
+
+                EmptyState {
+                    anchors.centerIn: parent
+                    visible: GitRepos.repos.length === 0
+                    icon: "git"
+                    text: "No repositories found in ~/dev"
+                }
+            }
+
             // ── Wallpaper Tags ────────────────────────────────────
             Item {
                 anchors.fill: parent
@@ -3637,6 +3964,7 @@ Item {
                 }
 
                 Column {
+                    id: wpTagsColumn
                     anchors { left: parent.left; right: parent.right; top: wpTagsHeader.bottom; topMargin: 8 }
 
                     ListRow {
@@ -3718,7 +4046,7 @@ Item {
             anchors.fill: parent
             opacity: keyNav.searchOpacity
             visible: keyNav.searchOpacity > 0
-            enabled: root.searchQuery !== "" || root.immediateSearch || (Theme.vimBinds && root.vimSearchMode)
+            enabled: keyNav.searchActive
 
             Rectangle { anchors.fill: parent; color: Theme.base }
 
@@ -3798,7 +4126,13 @@ Item {
                          : modelData.label
                     mono: kind === "clipboard" || kind === "file"
                     sublabel: kind === "layout" ? modelData.desc
-                            : kind === "menu" ? "Settings"
+                            : kind === "menu" ? "Menu"
+                            : kind === "git_repo" ? "Git · " + modelData.r.branch
+                                + (GitRepos.needsAttention(modelData.r) ? " · " + [modelData.r.changed + modelData.r.untracked > 0 ? (modelData.r.changed + modelData.r.untracked) + " changed" : "",
+                                    modelData.r.ahead > 0 ? modelData.r.ahead + " to push" : "",
+                                    modelData.r.behind > 0 ? modelData.r.behind + " to pull" : ""].filter(x => x).join(", ") : "")
+                            : kind === "docker_stack" ? "Docker stack · " + DockerStatus.running(modelData.s) + "/" + modelData.s.containers.length + " running"
+                            : kind === "docker_container" ? "Docker container · " + modelData.c.status
                             : kind === "file" ? (modelData.isDir ? "Folder" : "File")
                             : kind === "math" ? modelData.expr + " · Enter to copy"
                             : kind === "web" ? "DuckDuckGo"
@@ -3812,7 +4146,9 @@ Item {
                             : kind === "wallpaper" ? "Wallpaper"
                             : kind === "palette" ? "Color palette"
                             : ""
-                    icon: kind === "menu" ? "cog"
+                    icon: kind === "menu" ? (modelData.icon || "cog")
+                        : kind === "git_repo" ? "git"
+                        : kind === "docker_stack" || kind === "docker_container" ? "docker"
                         : kind === "file" ? (modelData.isDir ? "folder" : "file")
                         : kind === "math" ? "calculator"
                         : kind === "web" ? "web"

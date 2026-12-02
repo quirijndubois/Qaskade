@@ -15,10 +15,11 @@ title: Features
 
 ## Settings Overlay (`Alt+S`)
 
-- **Fuzzy search** across wallpapers, palettes, layouts, bar modules, apps, Bluetooth devices, clipboard history, monitors, and system settings
-- **Appearance page** - choose a color palette, place bar modules left/center/right, and manage wallpaper tags
+- **Fuzzy search** across menu pages, wallpapers, palettes, layouts, bar modules, apps, Wi-Fi networks, Bluetooth devices, Git repos, Docker stacks and containers, clipboard history, monitors, and settings
+- **Connections page** - Wi-Fi networks and Bluetooth devices on one page
+- **Developer page** - Git status of your repos under `~/dev` and Docker compose stacks with start/stop
 - **Monitor arrangement page** - place monitors beside each other and assign workspaces to specific monitors
-- **System settings page** - sections for displays (scale, enable/disable, arrangement), mouse and touchpad (pointer speed, natural scrolling, scroll speed), windows (tiling layout, blur), and the shell (bar text size, Vim keys)
+- **Settings page** - sections for appearance (color palette, bar layout, wallpaper tags), displays (scale, enable/disable, arrangement), mouse and touchpad (pointer speed, natural scrolling, scroll speed), windows (tiling layout, blur), and the shell (bar text size, Vim keys)
 - **Notification history** - view recent notifications, manually dismiss, or clear all
 - **Filesystem browser** - navigate directories and open files with `xdg-open`
 - **Math evaluator** - type expressions like `5 * (3 + 2)`, `2^16`, `(100 - 32) / 1.8` and get instant results

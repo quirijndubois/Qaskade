@@ -51,6 +51,16 @@ Row {
         visible: active
         sourceComponent: GpuModule { screen: root.screen }
     }
+    Loader {
+        active: Theme.showGit === root.pos
+        visible: active
+        sourceComponent: GitModule { screen: root.screen }
+    }
+    Loader {
+        active: Theme.showDocker === root.pos
+        visible: active
+        sourceComponent: DockerModule { screen: root.screen }
+    }
     InhibitModule {
         visible: Theme.showInhibit === root.pos
         screen: root.screen
