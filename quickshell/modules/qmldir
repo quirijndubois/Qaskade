@@ -19,3 +19,4 @@ WorkspacesModule 1.0 WorkspacesModule.qml
 NotchView 1.0 NotchView.qml
 GitModule 1.0 GitModule.qml
 DockerModule 1.0 DockerModule.qml
+ClaudeModule 1.0 ClaudeModule.qml

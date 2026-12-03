@@ -418,6 +418,7 @@ Item {
         { id: "showInhibit",    label: "Keep awake" },
         { id: "showGit",        label: "Git repositories" },
         { id: "showDocker",     label: "Docker" },
+        { id: "showClaude",     label: "Claude usage" },
         { id: "showTray",       label: "System tray" },
         { id: "showNetwork",    label: "Network" },
         { id: "showBluetooth",  label: "Bluetooth" },

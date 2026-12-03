@@ -23,6 +23,7 @@ Singleton {
     property string showInhibit:    "disabled"
     property string showGit:        "disabled"
     property string showDocker:     "disabled"
+    property string showClaude:     "disabled"
     property string showTray:       "right"
     property int  gapsOut:        10
     property bool vimBinds:     false
@@ -140,6 +141,7 @@ Singleton {
         brightness:         "\u{F00DF}",
         git:                "\u{F02A2}",
         docker:             "\u{F0868}",
+        claude:             "\u{F0674}",
         branch:             "\u{F062C}",
         arrowUp:            "\u{F005D}",
         arrowDown:          "\u{F0045}",
@@ -287,7 +289,7 @@ Singleton {
             showWorkspaces: root.showWorkspaces, showMenu: root.showMenu,
             showGpu: root.showGpu, showMusic: root.showMusic,
             showInhibit: root.showInhibit, showGit: root.showGit,
-            showDocker: root.showDocker
+            showDocker: root.showDocker, showClaude: root.showClaude
         }))
     }
 
@@ -379,6 +381,7 @@ Singleton {
     onShowInhibitChanged: saveBarModules()
     onShowGitChanged: saveBarModules()
     onShowDockerChanged: saveBarModules()
+    onShowClaudeChanged: saveBarModules()
 
     onBarFontSizeChanged: saveToFile(saveBarFontSizeProc, "bar-font-size", barFontSize)
 
@@ -526,6 +529,7 @@ Singleton {
                         if (obj.showInhibit !== undefined)    root.showInhibit    = root._migratePos(obj.showInhibit,    "right")
                         if (obj.showGit !== undefined)        root.showGit        = obj.showGit
                         if (obj.showDocker !== undefined)     root.showDocker     = obj.showDocker
+                        if (obj.showClaude !== undefined)     root.showClaude     = obj.showClaude
                         if (obj.showTray !== undefined)       root.showTray       = root._migratePos(obj.showTray,       "right")
                     } catch(e) {}
                 }

@@ -19,7 +19,7 @@ Because the code runs from `~/.config`, the QML and scripts reference `$HOME/.co
 ## Quickshell architecture
 
 - **`quickshell/shell.qml`** is the root `ShellRoot`. It owns global state (`settingsOpen`, `barVisible`, `sessionLocked`, `wallpaperPickerOpen`), instantiates the windows, runs background `Process`es (clipboard watcher, awww-daemon watchdog), and builds the bar per screen through `Variants`. It also exposes every `IpcHandler` target (`settings`, `clipboard`, `lock`, `statusbar`, `theme`, `osd`, `wallpaper`). Hyprland keybinds and the scripts call these with `qs ipc -c default call <target> <fn>`. If you rename or add an IPC function, check `hypr/conf/keybindings.lua` and `quickshell/scripts/` for callers.
-- **Singletons** (`pragma Singleton`, registered in `quickshell/qmldir`) are `Theme`, `Notifications`, `OsdState`, `BarHover`, `InhibitState`, `LibrePods`, `GitRepos` and `DockerStatus`. Each subdirectory (`modules/`, `windows/`) has its own `qmldir`. A new QML type must be registered there.
+- **Singletons** (`pragma Singleton`, registered in `quickshell/qmldir`) are `Theme`, `Notifications`, `OsdState`, `BarHover`, `InhibitState`, `LibrePods`, `GitRepos`, `DockerStatus` and `ClaudeUsage`. Each subdirectory (`modules/`, `windows/`) has its own `qmldir`. A new QML type must be registered there.
 - **`Theme.qml`** is the central config and state singleton:
   - It holds the palettes. `applyPalette(name)` is a big if-chain over the built-in palettes, each with 11 colors. The colors animate through `Behavior`s, and `_target` holds the final values that are pushed to external apps so they never see animation frames.
   - It holds the design tokens (fonts, type scale, radii, `hairline`/`hover`/`selected`/`track` overlays, `icons` glyph map) and the bar module positions (`showClock`, … each `left`/`center`/`right`/`disabled`). There is one bar design; don't reintroduce design variants.
@@ -39,6 +39,7 @@ Because the code runs from `~/.config`, the QML and scripts reference `$HOME/.co
   - `tray-appindicators.sh` lists AppIndicator tray items (Steam, Solaar, …), whose left click launches the app's desktop entry to raise its window.
   - `git-status.py` prints the branch, changes and ahead/behind counts of every repo under `~/dev` (`--fetch` fetches first) for the `GitRepos` singleton.
   - `docker-status.py` prints all Docker containers grouped by compose project for the `DockerStatus` singleton.
+  - `claude-usage.py` prints Claude subscription usage limits for the `ClaudeUsage` singleton. It asks the endpoint behind Claude Code's `/usage` with Claude Code's OAuth token and falls back to what Claude Code's status line saved (`--statusline`).
 
 ## Hyprland config
 

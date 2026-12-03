@@ -55,6 +55,20 @@ where `dIdle = idle + iowait` and `dTotal` is sum of all fields. Previous snapsh
 
 ---
 
+## Claude (`ClaudeModule.qml` + `ClaudeUsage.qml`)
+
+**User:** A sparkle glyph with how much of the 5-hour Claude session limit is used. The number turns yellow at 70% and red at 90% of whichever limit is fullest, and the glyph dims until there is any data. Hover for every limit your plan reports (session, week, and the per-model weekly limits) as a meter with its reset time, and when the numbers were last updated. The refresh button asks again right away. Off by default; turn it on in **Settings → Settings → Bar layout**.
+
+To keep the numbers current while Claude Code's login token is expired, let your Claude Code status line pass them on. Add this to the status line script, after it reads its input into `$input`:
+
+```sh
+printf '%s' "$input" | python3 ~/.config/quickshell/scripts/claude-usage.py --statusline &
+```
+
+**Internals:** `scripts/claude-usage.py` asks `api.anthropic.com/api/oauth/usage`, the undocumented endpoint behind Claude Code's `/usage`, with the OAuth token from `~/.claude/.credentials.json`. It never refreshes the token, so it can't interfere with Claude Code's own login. An expired token just skips the request. It asks at most every 5 minutes (30 s for the refresh button) and saves the result in `~/.config/quickshell/claude-usage`; otherwise it prints what is saved there. With `--statusline` it reads Claude Code's status line JSON from stdin and saves its `rate_limits` into the same file, so the bar falls back to the numbers from your last Claude Code session. A limit whose reset time has passed shows 0%. The `ClaudeUsage` singleton runs the script every minute while the module is on the bar, and when the popup opens.
+
+---
+
 ## Battery (`BatteryModule.qml`)
 
 **User:** A drawn battery whose fill tracks the charge: green while charging, red at 15% or lower. Hidden on machines without a battery. Hover for the percentage and time remaining/to full.

@@ -61,6 +61,11 @@ Row {
         visible: active
         sourceComponent: DockerModule { screen: root.screen }
     }
+    Loader {
+        active: Theme.showClaude === root.pos
+        visible: active
+        sourceComponent: ClaudeModule { screen: root.screen }
+    }
     InhibitModule {
         visible: Theme.showInhibit === root.pos
         screen: root.screen
