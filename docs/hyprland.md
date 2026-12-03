@@ -71,6 +71,13 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 hl.window_rule({ match = { class = ".*" }, idle_inhibit = "fullscreen" })
 ```
 
+Games open on the first empty workspace, while every other app opens on the current one. All windows of one game (launcher, splash screen, the game itself) end up on the same workspace. This is a `window.open` hook in `hypr/conf/rules.lua` rather than a static rule, because it has to look at the windows that are already open:
+
+- The window's process environment (`/proc/<pid>/environ`) decides which game it belongs to: `SteamGameId`/`SteamAppId` (anything Steam launched, including Proton and gamescope), then `WINEPREFIX` (Lutris, Heroic, plain Wine). As a fallback, a window counts as a game when its initial class is `steam_app_<id>`, `gamescope` or ends in `.exe`, or when it reports the `game` content type.
+- If another window with the same key is open, the new window moves to that window's workspace. Otherwise it moves to the first empty workspace, unless it is already alone on its own.
+
+The launchers themselves (Steam, Lutris, Heroic) don't match and stay put. Non-game Wine apps are treated as games too, and all apps in one Wine prefix share a workspace.
+
 The settings overlay needs no rule - it is part of the bar's layer surface, not a window.
 
 ### Input
