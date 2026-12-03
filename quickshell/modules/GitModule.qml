@@ -3,9 +3,8 @@ import Quickshell
 import "../"
 import "../components"
 
-// Git status of the repos under ~/dev (state lives in GitRepos). Next to the
-// glyph the bar draws a tiny commit graph whose nodes light up when any repo
-// has commits to pull, commits to push or local changes.
+// Git status of the repos under ~/dev (state lives in GitRepos). The glyph
+// dims when every repo is clean.
 BarText {
     id: root
 
@@ -13,53 +12,6 @@ BarText {
     iconColor: GitRepos.attentionCount > 0 ? Theme.text : Theme.subtext
     moduleId: "git"
     modulePopup: popup
-
-    // Top to bottom, remote to working tree: pull, push, changes
-    trailing: Item {
-        id: graph
-
-        readonly property real h: Theme.barFontSize + 9
-        readonly property real node: 5
-        readonly property real gap: (h - 3 * node) / 2
-        readonly property var lit: [
-            GitRepos.behindCount > 0,
-            GitRepos.shown.some(r => r.ahead > 0),
-            GitRepos.shown.some(r => r.changed + r.untracked > 0)
-        ]
-        readonly property var tints: [Theme.red, Theme.accent, Theme.yellow]
-
-        width: node
-        height: h
-
-        // Edges between the nodes
-        Repeater {
-            model: 2
-            Rectangle {
-                required property int index
-                x: (graph.node - 1) / 2
-                y: index * (graph.node + graph.gap) + graph.node
-                width: 1
-                height: graph.gap
-                color: Theme.alpha(Theme.text, 0.25)
-            }
-        }
-
-        Repeater {
-            model: 3
-            Rectangle {
-                required property int index
-                readonly property bool on: graph.lit[index]
-                y: index * (graph.node + graph.gap)
-                width: graph.node
-                height: graph.node
-                radius: width / 2
-                color: on ? graph.tints[index] : Theme.alpha(Theme.text, 0.25)
-                scale: on ? 1 : 0.6
-                Behavior on color { ColorAnimation { duration: 250 } }
-                Behavior on scale { NumberAnimation { duration: 250; easing.type: Easing.OutBack } }
-            }
-        }
-    }
 
     Connections {
         target: BarHover
@@ -127,6 +79,8 @@ BarText {
         Column {
             id: card
             readonly property int popupWidth: 360
+            // Only repos that need attention (or failed to fetch)
+            readonly property var attention: GitRepos.shown.filter(r => GitRepos.needsAttention(r) || r.error !== "")
 
             width: parent ? parent.width : 0
             spacing: 10
@@ -157,7 +111,7 @@ BarText {
                     width: parent.width
 
                     Repeater {
-                        model: GitRepos.shown
+                        model: card.attention
 
                         Item {
                             id: repoRow
@@ -231,13 +185,6 @@ BarText {
                                     anchors.verticalCenter: parent.verticalCenter
                                     icon: "arrowDown"; count: repoRow.r.behind; tint: Theme.red
                                 }
-                                Icon {
-                                    visible: !GitRepos.needsAttention(repoRow.r) && repoRow.r.error === ""
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: "check"
-                                    size: 14
-                                    color: Theme.alpha(Theme.green, 0.7)
-                                }
                             }
 
                             // Click opens a terminal in the repo
@@ -257,43 +204,14 @@ BarText {
             }
 
             Label {
-                visible: GitRepos.shown.length === 0
+                visible: card.attention.length === 0
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: GitRepos.repos.length === 0 ? "No repositories found in ~/dev"
-                    : "No repositories shown. Pick them in Settings → Developer"
+                    : GitRepos.shown.length === 0 ? "No repositories shown. Pick them in Settings → Developer"
+                    : "Everything is committed and in sync"
                 color: Theme.subtext
                 font.pixelSize: Theme.textSm
-            }
-
-            Rectangle {
-                width: parent.width
-                height: 1
-                color: Theme.hairline
-            }
-
-            // Legend
-            Row {
-                spacing: 14
-                Repeater {
-                    model: [["pencil", "changes"], ["arrowUp", "to push"], ["arrowDown", "to pull"]]
-                    Row {
-                        required property var modelData
-                        spacing: 3
-                        Icon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: parent.modelData[0]
-                            size: 12
-                            color: Theme.subtext
-                        }
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: parent.modelData[1]
-                            color: Theme.subtext
-                            font.pixelSize: Theme.textXs
-                        }
-                    }
-                }
             }
         }
     }

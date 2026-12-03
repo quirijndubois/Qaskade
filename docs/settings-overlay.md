@@ -44,10 +44,15 @@ The setting is persisted to `~/.config/quickshell/vim-binds`.
 | Bar layout | Settings → Bar layout | Place each bar module left, center or right, or turn it off |
 | Wallpaper tags | Settings → Wallpaper tags | Category size, tag hints, Ollama models, retagging, thumbnails |
 | Arrangement | Settings → Arrangement & workspaces (only with more than one monitor) | Place monitors beside each other and assign workspaces to them |
-| Connections | Main → Connections | **Wi-Fi** networks (connected first, then by signal), then **Bluetooth**: power, discovery and visibility toggles, **My devices** with connection state and battery, **Nearby** devices found while the page is open. Enter connects / disconnects / pairs, `R` rescans Wi-Fi or toggles Bluetooth searching (whichever section the selection is in), `Del` forgets the selected network or device, `→` (or the chevron) opens a Bluetooth device's page |
-| Bluetooth device | Connections → `→` on a paired device | Battery meters (per pod and case for AirPods via librepods), connect/disconnect, use as audio output, audio profile (high fidelity vs headset with microphone, per codec), connect automatically (trusted), block, forget |
-| Developer | Main → Developer | **Git**: **Choose repositories**, **Fetch remotes**, then each shown repo under `~/dev` with its branch, changed files, commits to push and commits to pull; Enter on a repo opens Kitty in it. **Docker**: compose stacks with running/total containers, then containers not started by compose; Enter (or `→`) on a stack expands it to **Stop / Start / Restart stack** and its containers, Enter on a container starts or stops it |
-| Choose repositories | Developer → Choose repositories | A switch per repo under `~/dev`; only switched-on repos appear on the Developer page and in the Git bar module |
+| Connections | Main → Connections | Links to **Wi-Fi** (with the connected network) and **Bluetooth** (on/off and how many devices are connected) |
+| Wi-Fi | Connections → Wi-Fi | Networks, connected first, then by signal. Enter connects / disconnects (asks for a password on a new secured network), `R` rescans, `Del` forgets the selected network |
+| Bluetooth | Connections → Bluetooth | Power, discovery and visibility toggles, **My devices** with connection state and battery, **Nearby** devices found while the page is open. Enter connects / disconnects / pairs, `R` toggles searching, `Del` forgets the selected device, `→` (or the chevron) opens a device's page |
+| Bluetooth device | Connections → Bluetooth → `→` on a paired device | Battery meters (per pod and case for AirPods via librepods), connect/disconnect, use as audio output, audio profile (high fidelity vs headset with microphone, per codec), connect automatically (trusted), block, forget |
+| Developer | Main → Developer | Links to **Git**, **Docker** and **Claude usage**, each with a one-line summary |
+| Git | Developer → Git | **Choose repositories**, **Fetch remotes**, then each shown repo under `~/dev` with its branch, changed files, commits to push and commits to pull; Enter on a repo opens Kitty in it |
+| Docker | Developer → Docker | Compose stacks with running/total containers, then containers not started by compose; Enter (or `→`) on a stack expands it to **Stop / Start / Restart stack** and its containers, Enter on a container starts or stops it |
+| Claude usage | Developer → Claude usage | **Refresh usage** (asks right away), then each usage limit with a meter, its percentage and reset time |
+| Choose repositories | Developer → Git → Choose repositories | A switch per repo under `~/dev`; only switched-on repos appear on the Git page and in the Git bar module |
 | Clipboard | Main → clipboard | Browse and re-copy clipboard history entries |
 | Apps | Main → apps | Browse and launch `.desktop` applications |
 | Notifications | Main → notifications | Full notification history with dismiss |
@@ -67,7 +72,7 @@ The setting is persisted to `~/.config/quickshell/vim-binds`.
 
 ### Window and Focus
 
-`SettingsWindow` is a plain `Item`, not a window. `shell.qml` creates one instance and, when it opens, records the focused monitor as `hostMonitor`. A `Binding` reparents the item into that monitor's center notch, which grows around it (see [Bar → Expanding notch](bar.html)). The overlay is 560 px wide, and its height follows the current page: `keyNav.pageHeight` takes the page's list position plus its `contentHeight` (and the hint line on Connections and Developer), clamped between `minHeight` (220) and `maxHeight` (480). Longer lists scroll inside the 480 px. The notch animates between heights as you change pages or search results come in.
+`SettingsWindow` is a plain `Item`, not a window. `shell.qml` creates one instance and, when it opens, records the focused monitor as `hostMonitor`. A `Binding` reparents the item into that monitor's center notch, which grows around it (see [Bar → Expanding notch](bar.html)). The overlay is 560 px wide, and its height follows the current page: `keyNav.pageHeight` takes the page's list position plus its `contentHeight` (and the hint line on the Wi-Fi, Bluetooth, Git and Docker pages), clamped between `minHeight` (220) and `maxHeight` (480). Longer lists scroll inside the 480 px. The notch animates between heights as you change pages or search results come in.
 
 While a panel is open, the bar's `PanelWindow` takes exclusive keyboard focus (`WlrLayershell.keyboardFocus`), and a `HyprlandFocusGrab` closes it when you click anywhere outside. An 80ms timer delays the grab to avoid input race conditions.
 
@@ -79,15 +84,17 @@ property string page: "main"
 property var navStack: []
 ```
 
-Navigating to a sub-page pushes the current page onto `navStack`. Escape pops it. This allows multi-level navigation (e.g. main → appearance → palette).
+Navigating to a sub-page pushes the current page onto `navStack`. Escape pops it. This allows multi-level navigation (e.g. main → appearance → palette). Pages slide in from three nested containers: level 1 (pages opened from the main menu), level 2 (`keyNav.level2Pages`: the appearance pages and the Connections / Developer sub-pages) and level 3 (`keyNav.level3Pages`: Bluetooth device and Choose repositories). `pageParents` names the page above each sub-page, so opening one straight from search or IPC puts its parents on `navStack` and Back walks up through them.
 
 `onPageChanged` triggers side effects: refreshing clipboard, querying monitors, etc.
 
-The Connections page is one list, `connItems`: a Wi-Fi section from `wifiNetworks`, then a Bluetooth section from `btItems`, which reads `Quickshell.Bluetooth` directly (paired sorted by name, nearby in discovery order so rows don't jump). `onConnItemsChanged` keeps the selection on the same network or device, or on the first row if you haven't moved. The `openBluetooth` IPC call (and the Bluetooth bar module) opens the page with the Bluetooth toggle selected. Bluetooth discovery starts when the page opens and stops when it closes, unless something else had already started it. Pairing a device trusts and connects it once `paired` flips. The device page (`bt_device`, a level-2 page) gets audio profiles from `pactl -f json list cards` (the `bluez_card.<MAC>` card) and sets them with `pactl set-card-profile`; the output row finds the device's PipeWire sink by MAC and sets `Pipewire.preferredDefaultAudioSink`. There is no BlueZ agent, so devices that need a PIN or passkey confirmation fail to pair here; use `bluetoothctl` or `blueman-manager` for those.
+Connections and Developer are hub pages: `hubItems` lists their sub-pages (`hubChildren`) with a summary each. The Wi-Fi and Bluetooth pages share one list view and `connItems`, which `connSection` switches between `wifiNetworks` and `btItems`; `btItems` reads `Quickshell.Bluetooth` directly (paired sorted by name, nearby in discovery order so rows don't jump). `onConnItemsChanged` keeps the selection on the same network or device, or on the first row if you haven't moved. The `openBluetooth` IPC call (and the Bluetooth bar module) opens the Bluetooth page. Bluetooth discovery starts when that page opens and stops when it closes, unless something else had already started it. Pairing a device trusts and connects it once `paired` flips. The device page (`bt_device`, a level-3 page) gets audio profiles from `pactl -f json list cards` (the `bluez_card.<MAC>` card) and sets them with `pactl set-card-profile`; the output row finds the device's PipeWire sink by MAC and sets `Pipewire.preferredDefaultAudioSink`. There is no BlueZ agent, so devices that need a PIN or passkey confirmation fail to pair here; use `bluetoothctl` or `blueman-manager` for those.
 
-The Developer page reads the `GitRepos` and `DockerStatus` singletons that also back the bar modules (see [Bar Modules](bar-modules.html)). While it is open the settings window sets each singleton's `pageOpen`, so they poll even when the bar modules are turned off.
+The Developer pages read the `GitRepos`, `DockerStatus` and `ClaudeUsage` singletons that also back the bar modules (see [Bar Modules](bar-modules.html)). While a singleton's page (or the Developer page, which summarises all three) is open, the settings window sets its `pageOpen`, so it polls even when the bar module is turned off.
 
-The Developer page is one list, `devItems`: a Git section from `GitRepos.shown` and a Docker section from `DockerStatus.composeStacks` plus loose containers. The Settings page's Appearance rows are `nav` entries in `systemSettingItems` that open the palette, bar layout and wallpaper-tag pages. Pages that aren't in the main menu (Bluetooth, Wi-Fi, Choose Git repositories) are listed in `searchOnlyPages` so search can jump straight to them. Git repos and Docker stacks/containers are search results of their own: a repo opens Kitty in it, a stack or container opens the Developer page with that stack expanded. Both singletons refresh whenever the overlay opens, so search sees current data even with their bar modules off.
+The Git, Docker and Claude usage pages share one list view and `devItems`, which `devSection` switches between `GitRepos.shown`, `DockerStatus.composeStacks` plus loose containers, and `ClaudeUsage.limits`. The Settings page's Appearance rows are `nav` entries in `systemSettingItems` that open the palette, bar layout and wallpaper-tag pages.
+
+Everything on these pages is searchable. Pages that aren't in the main menu (Wi-Fi, Bluetooth, Git, Docker, Claude usage, Choose Git repositories) are listed in `searchOnlyPages`, and their results show where they live ("Developer › Git"). `pageRowIndex` adds the rows that aren't things of their own: the Bluetooth power, search and visibility toggles, Fetch Git remotes, Refresh Claude usage and each Claude limit; picking one opens its page with that row selected. Wi-Fi networks, Bluetooth devices, Git repos and Docker stacks/containers are search results of their own: a network or device connects, a repo opens Kitty in it, a stack or container opens the Docker page with that stack expanded. All three developer singletons refresh whenever the overlay opens, so search sees current data even with their bar modules off.
 
 ### Fuzzy Search
 
@@ -135,7 +142,7 @@ After every change the overlay regenerates `~/.config/hypr/user-settings.lua` fr
 
 The Arrangement page draws each monitor at its logical size (pixels ÷ scale) and position. The arrow keys place the selected monitor directly to the left of, right of, above or below the other enabled monitors (top/left aligned), and the layout is then shifted so it starts at `0x0`. There are no gaps or overlaps to fix by hand. `Tab` selects the next monitor and `0`–`9` assigns that workspace to it.
 
-### Wi-Fi (Connections page)
+### Wi-Fi (Connections → Wi-Fi)
 
 Network list is fetched with:
 ```bash

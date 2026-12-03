@@ -116,7 +116,7 @@ title: Troubleshooting
 
 2. Check if device is discoverable and in range
 
-3. Pair the device from **Settings → Connections** (it searches Bluetooth while the page is open). Devices that ask for a PIN or passkey need an agent, so pair those with `bluetoothctl`:
+3. Pair the device from **Settings → Connections → Bluetooth** (it searches Bluetooth while the page is open). Devices that ask for a PIN or passkey need an agent, so pair those with `bluetoothctl`:
    ```bash
    bluetoothctl
    # scan on, pair <mac>, trust <mac>, connect <mac>

@@ -85,7 +85,7 @@ Item {
     property string btError: ""
     // Discovery runs while the page is open and stops when it closes, unless
     // something else had already started it.
-    readonly property bool _btPageActive: open && (page === "connections" || page === "bt_device") && btEnabled
+    readonly property bool _btPageActive: open && (page === "bluetooth" || page === "bt_device") && btEnabled
     // Device shown on the detail page, plus PipeWire's view of it.
     property var btDetailDev: null
     property var btCards: ({})
@@ -116,16 +116,44 @@ Item {
     }
     property bool _btOwnsScan: false
 
-    // Connections page: Wi-Fi networks, then the Bluetooth rows (btItems)
+    // Pages below another page. Back walks up through them, and opening one
+    // straight from search or IPC puts its parents on the nav stack.
+    readonly property var pageParents: ({ wifi: "connections", bluetooth: "connections", bt_device: "bluetooth",
+                                          git: "developer", docker: "developer", claude: "developer", git_repos: "git" })
+    // Connections and Developer only lead to their sub-pages
+    readonly property var hubChildren: ({ connections: ["wifi", "bluetooth"], developer: ["git", "docker", "claude"] })
+    readonly property bool isHubPage: page === "connections" || page === "developer"
+    // The hub the shown page belongs to, so it stays drawn while a sub-page slides in
+    readonly property string hubPage: {
+        let p = activeSubPage
+        while (p && !hubChildren[p]) p = pageParents[p]
+        return p || ""
+    }
+    readonly property var hubItems: hubPage === "connections" ? [
+        { page: "wifi", label: "Wi-Fi", icon: "wifi",
+          sub: root.wifiNetworks.find(n => n.inUse)?.ssid ?? (root.wifiScanning ? "Scanning…" : "Not connected") },
+        { page: "bluetooth", label: "Bluetooth", icon: root.btEnabled ? "bluetooth" : "bluetoothOff",
+          sub: !root.btAdapter ? "No adapter" : !root.btEnabled ? "Off"
+             : root.btPaired.filter(d => d.connected).length + " connected" }
+    ] : hubPage === "developer" ? [
+        { page: "git", label: "Git", icon: "git",
+          sub: GitRepos.attentionCount === 0 ? "All repos clean" : GitRepos.attentionCount + " repos need attention" },
+        { page: "docker", label: "Docker", icon: "docker",
+          sub: !DockerStatus.available ? "Docker daemon not reachable"
+             : DockerStatus.runningStacks + " of " + DockerStatus.composeStacks.length + " stacks up" },
+        { page: "claude", label: "Claude usage", icon: "claude",
+          sub: ClaudeUsage.session ? "Session " + Math.round(ClaudeUsage.session.pct) + "% used" : "No usage data yet" }
+    ] : []
+
+    // The Wi-Fi and Bluetooth pages share one list; connSection says which it shows
+    property string connSection: "wifi"
+    readonly property bool isConnPage: page === "wifi" || page === "bluetooth"
     readonly property var connItems: {
-        const items = [{ type: "section", label: "Wi-Fi" }]
+        if (root.connSection === "bluetooth")
+            return root.btAdapter ? root.btItems : [{ type: "section", note: true, label: "No Bluetooth adapter" }]
         if (root.wifiNetworks.length === 0)
-            items.push({ type: "section", note: true, label: root.wifiScanning ? "Scanning…" : "No networks found" })
-        for (const n of root.wifiNetworks) items.push({ type: "wifi", net: n })
-        items.push({ type: "section", label: "Bluetooth" })
-        if (!root.btAdapter) items.push({ type: "section", note: true, label: "No Bluetooth adapter" })
-        for (const it of root.btItems) items.push(it)
-        return items
+            return [{ type: "section", note: true, label: root.wifiScanning ? "Scanning…" : "No networks found" }]
+        return root.wifiNetworks.map(n => ({ type: "wifi", net: n }))
     }
     // Keeps the selection on the same network / device when the list is rebuilt;
     // empty while the selection is on the first row, so it stays at the top.
@@ -235,11 +263,13 @@ Item {
     onPageChanged: {
         if (page !== "system") root._pendingSystemId = ""
         if (page !== "main") activeSubPage = page
-        if (page === "connections" || page === "bt_device") LibrePods.refresh()
+        if (page === "wifi" || page === "bluetooth") { root._connSelectedKey = ""; root.connSection = page }
+        if (page === "git" || page === "docker" || page === "claude") root.devSection = page
+        if (page === "bluetooth" || page === "bt_device") LibrePods.refresh()
         if (page === "bt_device") btCardsProc.refresh()
         else root.btError = ""
-        if (page === "connections") { root.wifiScanning = true; wifiListProc.running = true }
-        if (page !== "connections") { root.wifiPasswordMode = false; root.wifiPasswordInput = ""; root.wifiPendingNetwork = null; root.wifiError = "" }
+        if (page === "connections" || page === "wifi") { root.wifiScanning = true; wifiListProc.running = true }
+        if (page !== "wifi") { root.wifiPasswordMode = false; root.wifiPasswordInput = ""; root.wifiPendingNetwork = null; root.wifiError = "" }
         if (page === "layout") layoutQueryProc.running = true
         if (page === "clipboard") { clipDaemonProc.running = true; clipListProc.running = true }
         if (page === "wallpapers") { loadWpConfigProc.running = false; loadWpConfigProc.running = true }
@@ -323,6 +353,10 @@ Item {
         for (const n of wifiNetworks) {
             const s = root.fuzzyScore(searchQuery, n.ssid)
             if (s > 0) results.push({ score: s, type: "wifi", label: n.ssid, signal: n.signal, security: n.security, inUse: n.inUse })
+        }
+        for (const row of root.pageRowIndex) {
+            const s = root.fuzzyScore(searchQuery, row.label)
+            if (s > 0) results.push(Object.assign({ score: s, type: "page_row" }, row))
         }
         for (const r of GitRepos.repos) {
             const s = root.fuzzyScore(searchQuery, r.name)
@@ -439,10 +473,42 @@ Item {
 
     // Pages below the main menu that search can jump straight to
     readonly property var searchOnlyPages: [
-        { id: "bluetooth", label: "Bluetooth",              icon: "bluetooth" },
-        { id: "wifi",      label: "Wi-Fi",                  icon: "wifi" },
-        { id: "git_repos", label: "Choose Git repositories", icon: "git", parent: "developer" },
+        { id: "wifi",      label: "Wi-Fi",                   icon: "wifi",      parent: "connections" },
+        { id: "bluetooth", label: "Bluetooth",               icon: "bluetooth", parent: "connections" },
+        { id: "git",       label: "Git",                     icon: "git",       parent: "developer" },
+        { id: "docker",    label: "Docker",                  icon: "docker",    parent: "developer" },
+        { id: "claude",    label: "Claude usage",            icon: "claude",    parent: "developer" },
+        { id: "git_repos", label: "Choose Git repositories", icon: "git",       parent: "git" },
     ]
+
+    // "Developer › Git" style path of a page, for search results
+    function pagePath(id) {
+        const all = mainItems.concat(searchOnlyPages)
+        const names = []
+        for (let p = id; p; p = pageParents[p]) {
+            const m = all.find(x => x.id === p)
+            if (m) names.unshift(m.label)
+        }
+        return names.join(" › ")
+    }
+
+    // Rows of the Connections and Developer sub-pages that search can jump to
+    readonly property var pageRowIndex: {
+        const rows = []
+        if (root.btAdapter) {
+            rows.push({ label: "Bluetooth on/off", page: "bluetooth", row: "bt_power", icon: "bluetooth" })
+            if (root.btEnabled) {
+                rows.push({ label: "Search for Bluetooth devices", page: "bluetooth", row: "bt_scan", icon: "radar" })
+                rows.push({ label: "Visible to nearby devices", page: "bluetooth", row: "bt_discoverable", icon: "eye" })
+            }
+        }
+        rows.push({ label: "Fetch Git remotes", page: "git", row: "git_fetch", icon: "refresh" })
+        rows.push({ label: "Refresh Claude usage", page: "claude", row: "claude_refresh", icon: "refresh" })
+        for (const l of ClaudeUsage.limits)
+            rows.push({ label: "Claude " + l.label, page: "claude", row: "claude_limit", limitId: l.id, icon: "claude",
+                        sub: Math.round(l.pct) + "% used" + (l.resets_at ? " · " + ClaudeUsage.resetsIn(l.resets_at) : "") })
+        return rows
+    }
 
     readonly property var powerItems: [
         { id: "lock",      label: "Lock",      icon: "lock",      cmd: ["quickshell", "ipc", "-c", "default", "call", "lock", "lock"] },
@@ -454,26 +520,39 @@ Item {
     ]
 
 
-    // Developer page: Git repos under ~/dev, then Docker stacks. The expanded
-    // stack also lists its actions and containers; containers outside compose come last.
+    // Git, Docker and Claude pages share one list; devSection says which it shows.
+    // An expanded Docker stack also lists its actions and containers.
+    property string devSection: "git"
+    readonly property bool isDevPage: page === "git" || page === "docker" || page === "claude"
     property string dockerExpanded: ""
     readonly property var devItems: {
-        const items = [{ type: "section", label: "Git" },
-                       { type: "git_choose", label: "Choose repositories", icon: "pencil" },
-                       { type: "git_fetch",  label: "Fetch remotes",       icon: "refresh" }]
-        for (const r of GitRepos.shown) items.push({ type: "repo", r: r })
-        items.push({ type: "section", label: "Docker" })
-        if (!DockerStatus.available)
-            items.push({ type: "section", note: true, label: "Docker daemon not reachable" })
-        for (const st of DockerStatus.composeStacks) {
-            items.push({ type: "stack", s: st })
-            if (st.name !== root.dockerExpanded) continue
-            const up = DockerStatus.running(st) > 0
-            items.push({ type: "stack_action", s: st, action: up ? "stop" : "start" })
-            if (up) items.push({ type: "stack_action", s: st, action: "restart" })
-            for (const c of st.containers) items.push({ type: "container", c: c, indented: true })
+        const items = []
+        if (root.devSection === "git") {
+            items.push({ type: "git_choose", label: "Choose repositories", icon: "pencil" })
+            items.push({ type: "git_fetch",  label: "Fetch remotes",       icon: "refresh" })
+            for (const r of GitRepos.shown) items.push({ type: "repo", r: r })
+        } else if (root.devSection === "docker") {
+            if (!DockerStatus.available)
+                return [{ type: "section", note: true, label: "Docker daemon not reachable" }]
+            if (DockerStatus.stacks.length === 0)
+                return [{ type: "section", note: true, label: "No containers" }]
+            for (const st of DockerStatus.composeStacks) {
+                items.push({ type: "stack", s: st })
+                if (st.name !== root.dockerExpanded) continue
+                const up = DockerStatus.running(st) > 0
+                items.push({ type: "stack_action", s: st, action: up ? "stop" : "start" })
+                if (up) items.push({ type: "stack_action", s: st, action: "restart" })
+                for (const c of st.containers) items.push({ type: "container", c: c, indented: true })
+            }
+            if (DockerStatus.looseContainers.length > 0 && DockerStatus.composeStacks.length > 0)
+                items.push({ type: "section", label: "Other containers" })
+            for (const c of DockerStatus.looseContainers) items.push({ type: "container", c: c })
+        } else {
+            items.push({ type: "claude_refresh", label: "Refresh usage", icon: "refresh" })
+            if (ClaudeUsage.source === "")
+                items.push({ type: "section", note: true, label: "No usage data yet" })
+            for (const l of ClaudeUsage.limits) items.push({ type: "claude_limit", l: l })
         }
-        for (const c of DockerStatus.looseContainers) items.push({ type: "container", c: c })
         return items
     }
     // Every repo under ~/dev, for choosing which ones the Developer page and Git bar module show
@@ -498,11 +577,14 @@ Item {
         else if (item.type === "stack") root.dockerExpanded = root.dockerExpanded === item.s.name ? "" : item.s.name
         else if (item.type === "stack_action") DockerStatus.stackAction(item.s.name, item.action)
         else if (item.type === "container") DockerStatus.containerAction(item.c.id, item.c.state === "running" ? "stop" : "start")
+        else if (item.type === "claude_refresh") ClaudeUsage.refresh(true)
     }
 
-    // Poll Git / Docker state while the page is open, even with the bar modules off
-    Binding { target: GitRepos; property: "pageOpen"; value: root.open && (root.page === "developer" || root.page === "git_repos") }
-    Binding { target: DockerStatus; property: "pageOpen"; value: root.open && root.page === "developer" }
+    // Poll Git / Docker / Claude state while their page (or the Developer page,
+    // which summarises them) is open, even with the bar modules off
+    Binding { target: GitRepos; property: "pageOpen"; value: root.open && ["developer", "git", "git_repos"].includes(root.page) }
+    Binding { target: DockerStatus; property: "pageOpen"; value: root.open && ["developer", "docker"].includes(root.page) }
+    Binding { target: ClaudeUsage; property: "pageOpen"; value: root.open && ["developer", "claude"].includes(root.page) }
 
 
     readonly property var emojiList: [
@@ -790,16 +872,14 @@ Item {
         root.notifyClipboardCopy()
     }
 
-    // "bluetooth" and "wifi" open Connections on that section
     function _enterPage(pg) {
-        page = pg === "bluetooth" || pg === "wifi" ? "connections" : pg
+        page = pg
         selectedIndex = 0
-        if (pg === "bluetooth") Qt.callLater(() => {
-            selectedIndex = connBluetoothIndex()
-            _connSelectedKey = "bt_power"
-            keyNav.scrollToSelected()
-        })
-        else if (page === "connections" || page === "developer" || page === "system") Qt.callLater(() => keyNav.skipSections())
+        const stack = []
+        for (let child = pg, p = pageParents[pg]; p; child = p, p = pageParents[p])
+            stack.unshift({ page: p, index: Math.max(0, (hubChildren[p] || []).indexOf(child)) })
+        if (stack.length > 0) navStack = stack
+        Qt.callLater(() => keyNav.skipSections())
     }
 
     function navigate(pg) {
@@ -829,6 +909,7 @@ Item {
             wifiError = ""
             GitRepos.refresh()
             DockerStatus.refresh()
+            ClaudeUsage.refresh(false)
             Qt.callLater(() => keyNav.forceActiveFocus())
         } else {
             _pendingPage = "main"
@@ -927,7 +1008,7 @@ Item {
     }
 
     onConnItemsChanged: {
-        if (page !== "connections") return
+        if (!isConnPage) return
         const key = _connSelectedKey
         const i = key ? connItems.findIndex(it => _connKey(it) === key) : -1
         selectedIndex = i >= 0 ? i : key ? Math.min(selectedIndex, connItems.length - 1) : _connFirstRow()
@@ -936,14 +1017,8 @@ Item {
         Qt.callLater(() => connListView.positionViewAtIndex(selectedIndex, ListView.Contain))
     }
 
-    onSelectedIndexChanged: if (page === "connections")
+    onSelectedIndexChanged: if (isConnPage)
         _connSelectedKey = selectedIndex === _connFirstRow() ? "" : _connKey(connItems[selectedIndex])
-
-    // Index of the first Bluetooth row, for opening the page on Bluetooth.
-    function connBluetoothIndex() {
-        const i = connItems.findIndex(it => it.type === "bt_power")
-        return i >= 0 ? i : 0
-    }
 
     // Enter on a device: pair it if new, otherwise connect or disconnect.
     function btActivate(d) {
@@ -974,7 +1049,7 @@ Item {
 
     // True when Right / l should open the selected device's detail page.
     function isBtNav() {
-        const item = root.page === "connections" ? root.connItems[root.selectedIndex] : null
+        const item = root.isConnPage ? root.connItems[root.selectedIndex] : null
         return !!item && item.type === "bt_device" && (item.dev.paired || item.dev.connected)
     }
 
@@ -1954,12 +2029,17 @@ Item {
             switch (root.page) {
             case "main":          return listHeight(mainList)
             case "apps":          return listHeight(appListView)
-            case "connections":   return root.wifiPasswordMode ? 320 : listHeight(connListView, connHint)
+            case "connections":
+            case "developer":     return listHeight(hubList)
+            case "wifi":
+            case "bluetooth":     return root.wifiPasswordMode ? 320 : listHeight(connListView, connHint)
             case "clipboard":     return listHeight(clipListView)
             case "notifications": return listHeight(notifListView)
             case "system":        return listHeight(sysListView)
             case "power":         return listHeight(powerListView)
-            case "developer":     return listHeight(devListView, devHint)
+            case "git":
+            case "docker":
+            case "claude":        return listHeight(devListView, devHint)
             case "emoji":         return listHeight(emojiListView)
             case "bt_device":     return listHeight(btDetailList)
             case "layout":        return listHeight(layoutList)
@@ -1971,9 +2051,15 @@ Item {
             }
         }
 
-        readonly property var level2Pages: ["palette", "bar", "layout", "monitor_layout", "wallpapers", "bt_device", "git_repos"]
-        property real subOffset: level2Pages.indexOf(root.page) >= 0 ? 1.0 : 0.0
+        readonly property var level2Pages: ["palette", "bar", "layout", "monitor_layout", "wallpapers",
+                                            "wifi", "bluetooth", "git", "docker", "claude"]
+        readonly property var level3Pages: ["bt_device", "git_repos"]
+        property real subOffset: level2Pages.indexOf(root.page) >= 0 || level3Pages.indexOf(root.page) >= 0 ? 1.0 : 0.0
         Behavior on subOffset {
+            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+        }
+        property real sub2Offset: level3Pages.indexOf(root.page) >= 0 ? 1.0 : 0.0
+        Behavior on sub2Offset {
             NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
         }
 
@@ -2029,6 +2115,15 @@ Item {
                 return
             }
 
+            // With vim keys on, h/j/k/l act exactly like the arrow keys
+            const vim = Theme.vimBinds && !inSearch
+            const key = !vim ? event.key
+                      : event.key === Qt.Key_H ? Qt.Key_Left
+                      : event.key === Qt.Key_J ? Qt.Key_Down
+                      : event.key === Qt.Key_K ? Qt.Key_Up
+                      : event.key === Qt.Key_L ? Qt.Key_Right
+                      : event.key
+
             if (event.key === Qt.Key_Escape) {
                 if (inSearch) {
                     root.searchQuery = ""
@@ -2049,7 +2144,7 @@ Item {
                 return
             }
 
-            if (event.key === Qt.Key_Up || (Theme.vimBinds && !inSearch && event.key === Qt.Key_K)) {
+            if (key === Qt.Key_Up) {
                 if (root.page === "monitor_layout") {
                     const mon = root.systemMonitors[root.selectedMonitorIdx]
                     if (mon) root.placeMonitor(mon, "up")
@@ -2084,7 +2179,7 @@ Item {
                         paletteList.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "apps")
                         appListView.positionViewAtIndex(upScroll, ListView.Contain)
-                    else if (root.page === "connections")
+                    else if (root.isConnPage)
                         connListView.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "bt_device")
                         btDetailList.positionViewAtIndex(upScroll, ListView.Contain)
@@ -2094,7 +2189,7 @@ Item {
                         barListView.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "git_repos")
                         gitRepoList.positionViewAtIndex(upScroll, ListView.Contain)
-                    else if (root.page === "developer")
+                    else if (root.isDevPage)
                         devListView.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "clipboard")
                         clipListView.positionViewAtIndex(upScroll, ListView.Contain)
@@ -2111,7 +2206,7 @@ Item {
                 return
             }
 
-            if (event.key === Qt.Key_Down || (Theme.vimBinds && !inSearch && event.key === Qt.Key_J)) {
+            if (key === Qt.Key_Down) {
                 if (root.page === "monitor_layout") {
                     const mon = root.systemMonitors[root.selectedMonitorIdx]
                     if (mon) root.placeMonitor(mon, "down")
@@ -2122,12 +2217,13 @@ Item {
                 const maxIdx = root.page === "main"          ? root.mainItems.length - 1
                              : root.page === "palette"        ? root.paletteOptions.length - 1
                              : root.page === "apps"           ? Math.max(0, root.appsList.length - 1)
-                             : root.page === "connections"    ? root.connItems.length - 1
+                             : root.isHubPage      ? root.hubItems.length - 1
+                             : root.isConnPage    ? root.connItems.length - 1
                              : root.page === "bt_device"      ? root.btDetailItems.length - 1
                              : root.page === "layout"         ? root.layoutOptions.length - 1
                              : root.page === "bar"            ? Math.max(0, root.barModules.length - 1)
                              : root.page === "git_repos"      ? Math.max(0, root.gitRepoItems.length - 1)
-                             : root.page === "developer"      ? root.devItems.length - 1
+                             : root.isDevPage      ? root.devItems.length - 1
                              : root.page === "clipboard"      ? Math.max(0, root.clipboardItems.length - 1)
                              : root.page === "notifications"  ? Math.max(0, notifListView.count - 1)
                              : root.page === "system"         ? Math.max(0, root.systemSettingItems.length - 1)
@@ -2162,7 +2258,7 @@ Item {
                         paletteList.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "apps")
                         appListView.positionViewAtIndex(downScroll, ListView.Contain)
-                    else if (root.page === "connections")
+                    else if (root.isConnPage)
                         connListView.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "bt_device")
                         btDetailList.positionViewAtIndex(downScroll, ListView.Contain)
@@ -2172,7 +2268,7 @@ Item {
                         barListView.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "git_repos")
                         gitRepoList.positionViewAtIndex(downScroll, ListView.Contain)
-                    else if (root.page === "developer")
+                    else if (root.isDevPage)
                         devListView.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "clipboard")
                         clipListView.positionViewAtIndex(downScroll, ListView.Contain)
@@ -2189,85 +2285,43 @@ Item {
                 return
             }
 
-            if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+            if (key === Qt.Key_Left || key === Qt.Key_Right) {
                 if (!inSearch) {
                     if (root.page === "monitor_layout") {
                         const mon = root.systemMonitors[root.selectedMonitorIdx]
-                        if (mon) root.placeMonitor(mon, event.key === Qt.Key_Left ? "left" : "right")
+                        if (mon) root.placeMonitor(mon, key === Qt.Key_Left ? "left" : "right")
                         event.accepted = true
                         return
                     } else if (root.page === "wallpapers") {
-                        const dir = event.key === Qt.Key_Right ? 1 : -1
+                        const dir = key === Qt.Key_Right ? 1 : -1
                         if (root.selectedIndex === 0) root.setWpMinCat(root.wpMinCat + dir)
                         else if (root.selectedIndex === 2) root.setWpVisionModel(dir)
                         else if (root.selectedIndex === 3) root.setWpTextModel(dir)
                         event.accepted = true
                         return
                     } else if (root.page === "system"
-                               && root.adjustSystemItem(root.systemSettingItems[root.selectedIndex], event.key === Qt.Key_Right ? 1 : -1)) {
+                               && root.adjustSystemItem(root.systemSettingItems[root.selectedIndex], key === Qt.Key_Right ? 1 : -1)) {
                         event.accepted = true
                         return
                     }
-                    if (event.key === Qt.Key_Left && root.page !== "main") {
+                    if (key === Qt.Key_Left && root.page !== "main") {
                         goBack()
                         event.accepted = true
                         return
                     }
-                    if (event.key === Qt.Key_Right && root.isBtNav()) {
+                    if (key === Qt.Key_Right && root.isBtNav()) {
                         root.btOpenDetail(root.connItems[root.selectedIndex].dev)
                         event.accepted = true
                         return
                     }
-                    if (event.key === Qt.Key_Right && root.page === "developer") {
+                    if (key === Qt.Key_Right && root.isDevPage) {
                         const item = root.devItems[root.selectedIndex]
                         if (item && (item.type === "git_choose" || (item.type === "stack" && root.dockerExpanded !== item.s.name)))
                             root.activateDevItem(item)
                         event.accepted = true
                         return
                     }
-                    if (event.key === Qt.Key_Right && (root.page === "main" || root.isSystemNav())) {
-                        activateItem()
-                        event.accepted = true
-                        return
-                    }
-                }
-            }
-
-            if (Theme.vimBinds && !inSearch) {
-                if (event.key === Qt.Key_H) {
-                    if (root.page === "monitor_layout") {
-                        const mon = root.systemMonitors[root.selectedMonitorIdx]
-                        if (mon) root.placeMonitor(mon, "left")
-                        event.accepted = true
-                        return
-                    }
-                    if (root.page === "system" && root.adjustSystemItem(root.systemSettingItems[root.selectedIndex], -1)) {
-                        event.accepted = true
-                        return
-                    }
-                    if (root.page !== "main") {
-                        goBack()
-                        event.accepted = true
-                        return
-                    }
-                }
-                if (event.key === Qt.Key_L) {
-                    if (root.page === "monitor_layout") {
-                        const mon = root.systemMonitors[root.selectedMonitorIdx]
-                        if (mon) root.placeMonitor(mon, "right")
-                        event.accepted = true
-                        return
-                    }
-                    if (root.page === "system" && root.adjustSystemItem(root.systemSettingItems[root.selectedIndex], 1)) {
-                        event.accepted = true
-                        return
-                    }
-                    if (root.isBtNav()) {
-                        root.btOpenDetail(root.connItems[root.selectedIndex].dev)
-                        event.accepted = true
-                        return
-                    }
-                    if (root.page === "main" || root.isSystemNav()) {
+                    if (key === Qt.Key_Right && (root.page === "main" || root.isHubPage || root.isSystemNav())) {
                         activateItem()
                         event.accepted = true
                         return
@@ -2302,10 +2356,10 @@ Item {
             }
 
             // R and Del act on the section the selection is in
-            if (root.page === "connections" && !inSearch) {
+            if (root.isConnPage && !inSearch) {
                 const item = root.connItems[root.selectedIndex]
                 if (event.key === Qt.Key_R) {
-                    if (item && item.type === "wifi") root.rescanWifi()
+                    if (root.page === "wifi") root.rescanWifi()
                     else root.btSetScanning(!root.btScanning)
                     event.accepted = true
                     return
@@ -2343,9 +2397,9 @@ Item {
         function sectionedItems() {
             return root.page === "palette"     ? root.paletteOptions
                  : root.page === "system"      ? root.systemSettingItems
-                 : root.page === "connections" ? root.connItems
+                 : root.isConnPage ? root.connItems
                  : root.page === "bt_device"   ? root.btDetailItems
-                 : root.page === "developer"   ? root.devItems
+                 : root.isDevPage   ? root.devItems
                  : null
         }
 
@@ -2374,13 +2428,16 @@ Item {
             if (root.page === "main") {
                 const item = root.mainItems[root.selectedIndex]
                 if (item) navigateTo(item.id)
+            } else if (root.isHubPage) {
+                const item = root.hubItems[root.selectedIndex]
+                if (item) navigateTo(item.page)
             } else if (root.page === "palette") {
                 const palette = root.paletteOptions[root.selectedIndex]
                 if (palette && palette.type !== "section") Theme.name = palette.id
             } else if (root.page === "apps") {
                 const app = root.appsList[root.selectedIndex]
                 if (app) { root.launchApp(app.exec, app.terminal); root.closeRequested() }
-            } else if (root.page === "connections") {
+            } else if (root.isConnPage) {
                 const item = root.connItems[root.selectedIndex]
                 if (item && item.type === "wifi") root.activateWifi(item.net)
                 else root.btActivateItem(item)
@@ -2404,7 +2461,7 @@ Item {
             } else if (root.page === "git_repos") {
                 const r = root.gitRepoItems[root.selectedIndex]
                 if (r) GitRepos.setHidden(r.name, GitRepos.hidden.indexOf(r.name) < 0)
-            } else if (root.page === "developer") {
+            } else if (root.isDevPage) {
                 root.activateDevItem(root.devItems[root.selectedIndex])
             } else if (root.page === "clipboard") {
                 const item = root.clipboardItems[root.selectedIndex]
@@ -2463,18 +2520,24 @@ Item {
                     root.wifiPasswordInput = ""
                     root.wifiPasswordMode = true
                     root.searchQuery = ""
-                    root.page = "connections"
+                    root._enterPage("wifi")
                 }
                 return
             }
             else if (result.type === "layout") { root.applyLayout(result.id) }
-            else if (result.type === "menu") {
-                root._enterPage(result.id)
-                if (result.parent) root.navStack = [{ page: result.parent, index: 0 }]
+            else if (result.type === "menu") root._enterPage(result.id)
+            else if (result.type === "page_row") {
+                root._enterPage(result.page)
+                Qt.callLater(() => {
+                    const items = result.page === "bluetooth" ? root.connItems : root.devItems
+                    const i = items.findIndex(it => it.type === result.row && (!result.limitId || it.l.id === result.limitId))
+                    root.selectedIndex = Math.max(0, i)
+                    scrollToSelected()
+                })
             }
             else if (result.type === "git_repo") { GitRepos.openTerminal(result.r); root.closeRequested(); return }
             else if (result.type === "docker_stack" || result.type === "docker_container") {
-                root.page = "developer"
+                root._enterPage("docker")
                 root.dockerExpanded = result.type === "docker_stack" ? result.s.name : result.stack
                 Qt.callLater(() => {
                     const i = result.type === "docker_stack"
@@ -2510,9 +2573,9 @@ Item {
             else if (root.page === "system")     sysListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "bar")        barListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "git_repos")  gitRepoList.positionViewAtIndex(idx, ListView.Contain)
-            else if (root.page === "developer")  devListView.positionViewAtIndex(idx, ListView.Contain)
+            else if (root.isDevPage)  devListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "apps")       appListView.positionViewAtIndex(idx, ListView.Contain)
-            else if (root.page === "connections") connListView.positionViewAtIndex(idx, ListView.Contain)
+            else if (root.isConnPage) connListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "palette")    paletteList.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "power")      powerListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "notifications") notifListView.positionViewAtIndex(idx, ListView.Contain)
@@ -2611,270 +2674,34 @@ Item {
                 }
             }
 
-            // ── Connections (Wi-Fi + Bluetooth) ───────────────
+            // ── Connections / Developer (links to their sub-pages) ──
             Item {
                 anchors.fill: parent
-                visible: root.activeSubPage === "connections"
+                visible: root.hubPage !== ""
 
                 PageHeader {
-                    id: connHeader
-                    title: "Connections"
-                    detail: root.wifiScanning || root.btScanning ? "Scanning…"
-                          : (root.wifiNetworks.find(n => n.inUse)?.ssid ?? "Wi-Fi off")
-                            + (root.btEnabled ? " · " + root.btPaired.filter(d => d.connected).length + " Bluetooth connected" : "")
+                    id: hubHeader
+                    title: root.hubPage === "connections" ? "Connections" : "Developer"
                     onBackClicked: keyNav.goBack()
                 }
 
                 ListView {
-                    id: connListView
-                    anchors { left: parent.left; right: parent.right; top: connHeader.bottom; bottom: connHint.top; topMargin: 8 }
-                    model: root.connItems
+                    id: hubList
+                    anchors { left: parent.left; right: parent.right; top: hubHeader.bottom; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
+                    model: root.hubItems
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    visible: !root.wifiPasswordMode
 
-                    delegate: Loader {
-                        id: connDelegate
+                    delegate: ListRow {
                         required property var modelData
                         required property int index
-                        width: connListView.width
-                        sourceComponent: modelData.type === "section" ? connSection
-                                       : modelData.type === "wifi" ? connWifiRow
-                                       : connBtRow
-
-                        Component {
-                            id: connSection
-                            Item {
-                                width: connListView.width
-                                height: connDelegate.modelData.note ? 32 : 40
-                                SectionLabel {
-                                    visible: !connDelegate.modelData.note
-                                    anchors { left: parent.left; leftMargin: 20; bottom: parent.bottom; bottomMargin: 6 }
-                                    text: connDelegate.modelData.label
-                                }
-                                Label {
-                                    visible: !!connDelegate.modelData.note
-                                    anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
-                                    text: connDelegate.modelData.label
-                                    color: Theme.subtext
-                                    font.pixelSize: Theme.textSm
-                                }
-                            }
-                        }
-
-                        Component {
-                            id: connWifiRow
-                            ListRow {
-                                id: wifiRow
-                                readonly property var net: connDelegate.modelData.net
-                                width: connListView.width
-                                selected: root.selectedIndex === connDelegate.index
-                                icon: "wifi"
-                                iconColor: net.inUse ? Theme.accent : Theme.subtext
-                                label: net.ssid
-                                sublabel: net.inUse ? "Connected"
-                                        : net.known ? "Saved"
-                                        : net.security !== "" ? "Secured" : "Open"
-                                onClicked: { root.selectedIndex = connDelegate.index; keyNav.activateItem() }
-
-                                Row {
-                                    id: wifiBars
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 2
-                                    readonly property int level: wifiRow.net.signal >= 75 ? 4 : wifiRow.net.signal >= 50 ? 3 : wifiRow.net.signal >= 25 ? 2 : 1
-                                    readonly property bool inUse: wifiRow.net.inUse
-                                    Repeater {
-                                        model: 4
-                                        Rectangle {
-                                            required property int index
-                                            anchors.bottom: parent.bottom
-                                            width: 3
-                                            height: 4 + index * 3
-                                            radius: 1
-                                            color: index < wifiBars.level ? (wifiBars.inUse ? Theme.accent : Theme.text) : Theme.track
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Component {
-                            id: connBtRow
-                            ListRow {
-                                id: row
-                                readonly property var entry: connDelegate.modelData
-                                readonly property string kind: entry.type
-                                readonly property var dev: entry.dev ?? null
-                                readonly property bool busy: dev !== null && (dev.pairing
-                                    || dev.state === BluetoothDeviceState.Connecting
-                                    || dev.state === BluetoothDeviceState.Disconnecting)
-                                width: connListView.width
-                                selected: root.selectedIndex === connDelegate.index
-                                icon: kind === "bt_power" ? (root.btEnabled ? "bluetooth" : "bluetoothOff")
-                                    : kind === "bt_scan" ? "radar"
-                                    : kind === "bt_discoverable" ? "eye"
-                                    : Theme.deviceIcon(dev.icon)
-                                iconColor: dev && dev.connected ? Theme.accent : Theme.subtext
-                                label: dev ? dev.name : entry.label
-                                sublabel: kind === "bt_power"
-                                            ? (root.btAdapter.state === BluetoothAdapterState.Blocked ? "Blocked by rfkill"
-                                               : root.btEnabled ? root.btAdapter.name : "Off")
-                                        : kind === "bt_scan" ? (root.btScanning ? "Searching…" : "Find new devices to pair")
-                                        : kind === "bt_discoverable" ? (root.btAdapter.discoverable ? "Shown as " + root.btAdapter.name : "Hidden")
-                                        : dev.pairing ? "Pairing…"
-                                        : dev.state === BluetoothDeviceState.Connecting ? "Connecting…"
-                                        : dev.state === BluetoothDeviceState.Disconnecting ? "Disconnecting…"
-                                        : dev.connected ? "Connected"
-                                        : dev.paired ? "Paired"
-                                        : "Available"
-                                onClicked: { root.selectedIndex = connDelegate.index; root.btActivateItem(entry) }
-
-                                Label {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    visible: row.selected && row.kind === "bt_device" && !row.busy
-                                    text: !row.dev ? ""
-                                        : !row.dev.paired ? "Pair"
-                                        : row.dev.connected ? "Disconnect" : "Connect"
-                                    color: Theme.subtext
-                                    font.pixelSize: Theme.textSm
-                                }
-
-                                Row {
-                                    readonly property bool pods: LibrePods.matches(row.dev)
-                                    readonly property int lowest: pods ? LibrePods.lowest
-                                                                : row.dev && row.dev.batteryAvailable ? Math.round(row.dev.battery * 100) : -1
-                                    visible: lowest >= 0
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 4
-                                    Icon {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        name: "battery"
-                                        size: 14
-                                        color: parent.lowest < 20 ? Theme.red : Theme.subtext
-                                    }
-                                    Label {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: parent.pods ? LibrePods.summary : parent.lowest + "%"
-                                        font.pixelSize: Theme.textSm
-                                    }
-                                }
-
-                                Icon {
-                                    visible: row.dev !== null && (row.dev.paired || row.dev.connected)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: "chevronRight"
-                                    size: 16
-                                    color: chevronHover.hovered ? Theme.text : Theme.subtext
-                                    HoverHandler { id: chevronHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: root.btOpenDetail(row.dev) }
-                                }
-
-                                Toggle {
-                                    visible: row.kind !== "bt_device"
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    checked: row.kind === "bt_power" ? root.btEnabled
-                                           : row.kind === "bt_scan" ? root.btScanning
-                                           : row.kind === "bt_discoverable" ? root.btAdapter.discoverable
-                                           : false
-                                    onToggled: { root.selectedIndex = connDelegate.index; root.btActivateItem(row.entry) }
-                                }
-                            }
-                        }
+                        selected: root.selectedIndex === index
+                        icon: modelData.icon
+                        label: modelData.label
+                        sublabel: modelData.sub
+                        chevron: true
+                        onClicked: { root.selectedIndex = index; keyNav.activateItem() }
                     }
-                }
-
-                Label {
-                    id: connHint
-                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 20; rightMargin: 20 }
-                    height: visible ? 36 : 0
-                    visible: !root.wifiPasswordMode
-                    text: root.btError !== "" ? root.btError
-                        : root.wifiError !== "" ? root.wifiError
-                        : "Enter to connect · → device details · R to scan · Del to forget"
-                    color: root.btError !== "" || root.wifiError !== "" ? Theme.red : Theme.subtext
-                    font.pixelSize: Theme.textXs
-                    elide: Text.ElideRight
-                }
-
-                // Password prompt
-                Item {
-                    anchors { left: parent.left; right: parent.right; top: connHeader.bottom; bottom: parent.bottom }
-                    visible: root.wifiPasswordMode
-
-                    Column {
-                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 32; rightMargin: 32 }
-                        spacing: 6
-
-                        Label {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: root.wifiPendingNetwork ? root.wifiPendingNetwork.ssid : ""
-                            font.pixelSize: Theme.textLg
-                            font.weight: Font.DemiBold
-                        }
-
-                        Label {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: "Enter the network password"
-                            color: Theme.subtext
-                            font.pixelSize: Theme.textSm
-                        }
-
-                        Item { width: 1; height: 12 }
-
-                        Rectangle {
-                            width: parent.width
-                            height: 42
-                            radius: Theme.radiusMd
-                            color: Theme.hover
-                            border.width: 1
-                            border.color: Theme.accent
-
-                            Row {
-                                anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
-                                spacing: 1
-
-                                Label {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "•".repeat(root.wifiPasswordInput.length)
-                                    font.pixelSize: Theme.textMd
-                                }
-
-                                Rectangle {
-                                    width: 2; height: 18
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    color: Theme.accent
-                                    visible: wifiCursorBlink.blinkOn
-                                }
-                            }
-
-                            Label {
-                                anchors { left: parent.left; leftMargin: 17; verticalCenter: parent.verticalCenter }
-                                visible: root.wifiPasswordInput === ""
-                                text: "Password"
-                                color: Theme.subtext
-                            }
-                        }
-
-                        Label {
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            visible: root.wifiError !== ""
-                            text: root.wifiError
-                            color: Theme.red
-                            font.pixelSize: Theme.textSm
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
-
-                Timer {
-                    id: wifiCursorBlink
-                    property bool blinkOn: true
-                    interval: 530
-                    repeat: true
-                    running: root.wifiPasswordMode
-                    onTriggered: blinkOn = !blinkOn
-                    onRunningChanged: if (!running) blinkOn = true
                 }
             }
 
@@ -3225,18 +3052,348 @@ Item {
                 }
             }
 
-            // ── Developer (Git + Docker) ──────────────────────
+            // ── Emoji picker ───────────────────────────────────
             Item {
                 anchors.fill: parent
-                visible: root.activeSubPage === "developer"
+                visible: root.activeSubPage === "emoji"
+
+                PageHeader {
+                    id: emojiHeader
+                    title: "Emoji"
+                    detail: "Type to search"
+                    onBackClicked: keyNav.goBack()
+                }
+
+                ListView {
+                    id: emojiListView
+                    anchors { left: parent.left; right: parent.right; top: emojiHeader.bottom; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
+                    model: root.emojiList
+                    clip: true
+
+                    delegate: ListRow {
+                        id: emojiRow
+                        required property var modelData
+                        required property int index
+                        selected: root.selectedIndex === index
+                        label: modelData.n.charAt(0).toUpperCase() + modelData.n.slice(1)
+                        leading: Component {
+                            Text {
+                                width: 28
+                                text: emojiRow.modelData.e
+                                font.pixelSize: 20
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+                        }
+                        onClicked: { root.selectedIndex = index; keyNav.activateItem() }
+
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: emojiRow.selected
+                            text: "Copy"
+                            color: Theme.subtext
+                            font.pixelSize: Theme.textSm
+                        }
+                    }
+                }
+            }
+
+            }
+
+            // ── Level-2 container (appearance and Connections / Developer sub-pages) ──
+            Item {
+                width: parent.width
+                height: parent.height
+                x: parent.width * (1.0 - keyNav.subOffset) - parent.width * keyNav.sub2Offset
+
+            // ── Wi-Fi / Bluetooth (one list, root.connSection) ──
+            Item {
+                anchors.fill: parent
+                visible: ["wifi", "bluetooth", "bt_device"].includes(root.activeSubPage)
+
+                PageHeader {
+                    id: connHeader
+                    title: root.connSection === "wifi" ? "Wi-Fi" : "Bluetooth"
+                    detail: root.connSection === "wifi"
+                          ? (root.wifiScanning ? "Scanning…"
+                             : root.wifiNetworks.find(n => n.inUse) ? "Connected to " + root.wifiNetworks.find(n => n.inUse).ssid
+                             : "Not connected")
+                          : (!root.btEnabled ? "Off"
+                             : root.btScanning ? "Scanning…"
+                             : root.btPaired.filter(d => d.connected).length + " connected")
+                    onBackClicked: keyNav.goBack()
+                }
+
+                ListView {
+                    id: connListView
+                    anchors { left: parent.left; right: parent.right; top: connHeader.bottom; bottom: connHint.top; topMargin: 8 }
+                    model: root.connItems
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    visible: !root.wifiPasswordMode
+
+                    delegate: Loader {
+                        id: connDelegate
+                        required property var modelData
+                        required property int index
+                        width: connListView.width
+                        sourceComponent: modelData.type === "section" ? connSection
+                                       : modelData.type === "wifi" ? connWifiRow
+                                       : connBtRow
+
+                        Component {
+                            id: connSection
+                            Item {
+                                width: connListView.width
+                                height: connDelegate.modelData.note ? 32 : 40
+                                SectionLabel {
+                                    visible: !connDelegate.modelData.note
+                                    anchors { left: parent.left; leftMargin: 20; bottom: parent.bottom; bottomMargin: 6 }
+                                    text: connDelegate.modelData.label
+                                }
+                                Label {
+                                    visible: !!connDelegate.modelData.note
+                                    anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
+                                    text: connDelegate.modelData.label
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.textSm
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: connWifiRow
+                            ListRow {
+                                id: wifiRow
+                                readonly property var net: connDelegate.modelData.net
+                                width: connListView.width
+                                selected: root.selectedIndex === connDelegate.index
+                                icon: "wifi"
+                                iconColor: net.inUse ? Theme.accent : Theme.subtext
+                                label: net.ssid
+                                sublabel: net.inUse ? "Connected"
+                                        : net.known ? "Saved"
+                                        : net.security !== "" ? "Secured" : "Open"
+                                onClicked: { root.selectedIndex = connDelegate.index; keyNav.activateItem() }
+
+                                Row {
+                                    id: wifiBars
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 2
+                                    readonly property int level: wifiRow.net.signal >= 75 ? 4 : wifiRow.net.signal >= 50 ? 3 : wifiRow.net.signal >= 25 ? 2 : 1
+                                    readonly property bool inUse: wifiRow.net.inUse
+                                    Repeater {
+                                        model: 4
+                                        Rectangle {
+                                            required property int index
+                                            anchors.bottom: parent.bottom
+                                            width: 3
+                                            height: 4 + index * 3
+                                            radius: 1
+                                            color: index < wifiBars.level ? (wifiBars.inUse ? Theme.accent : Theme.text) : Theme.track
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: connBtRow
+                            ListRow {
+                                id: row
+                                readonly property var entry: connDelegate.modelData
+                                readonly property string kind: entry.type
+                                readonly property var dev: entry.dev ?? null
+                                readonly property bool busy: dev !== null && (dev.pairing
+                                    || dev.state === BluetoothDeviceState.Connecting
+                                    || dev.state === BluetoothDeviceState.Disconnecting)
+                                width: connListView.width
+                                selected: root.selectedIndex === connDelegate.index
+                                icon: kind === "bt_power" ? (root.btEnabled ? "bluetooth" : "bluetoothOff")
+                                    : kind === "bt_scan" ? "radar"
+                                    : kind === "bt_discoverable" ? "eye"
+                                    : Theme.deviceIcon(dev.icon)
+                                iconColor: dev && dev.connected ? Theme.accent : Theme.subtext
+                                label: dev ? dev.name : entry.label
+                                sublabel: kind === "bt_power"
+                                            ? (root.btAdapter.state === BluetoothAdapterState.Blocked ? "Blocked by rfkill"
+                                               : root.btEnabled ? root.btAdapter.name : "Off")
+                                        : kind === "bt_scan" ? (root.btScanning ? "Searching…" : "Find new devices to pair")
+                                        : kind === "bt_discoverable" ? (root.btAdapter.discoverable ? "Shown as " + root.btAdapter.name : "Hidden")
+                                        : dev.pairing ? "Pairing…"
+                                        : dev.state === BluetoothDeviceState.Connecting ? "Connecting…"
+                                        : dev.state === BluetoothDeviceState.Disconnecting ? "Disconnecting…"
+                                        : dev.connected ? "Connected"
+                                        : dev.paired ? "Paired"
+                                        : "Available"
+                                onClicked: { root.selectedIndex = connDelegate.index; root.btActivateItem(entry) }
+
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: row.selected && row.kind === "bt_device" && !row.busy
+                                    text: !row.dev ? ""
+                                        : !row.dev.paired ? "Pair"
+                                        : row.dev.connected ? "Disconnect" : "Connect"
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.textSm
+                                }
+
+                                Row {
+                                    readonly property bool pods: LibrePods.matches(row.dev)
+                                    readonly property int lowest: pods ? LibrePods.lowest
+                                                                : row.dev && row.dev.batteryAvailable ? Math.round(row.dev.battery * 100) : -1
+                                    visible: lowest >= 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 4
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: "battery"
+                                        size: 14
+                                        color: parent.lowest < 20 ? Theme.red : Theme.subtext
+                                    }
+                                    Label {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: parent.pods ? LibrePods.summary : parent.lowest + "%"
+                                        font.pixelSize: Theme.textSm
+                                    }
+                                }
+
+                                Icon {
+                                    visible: row.dev !== null && (row.dev.paired || row.dev.connected)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "chevronRight"
+                                    size: 16
+                                    color: chevronHover.hovered ? Theme.text : Theme.subtext
+                                    HoverHandler { id: chevronHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: root.btOpenDetail(row.dev) }
+                                }
+
+                                Toggle {
+                                    visible: row.kind !== "bt_device"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    checked: row.kind === "bt_power" ? root.btEnabled
+                                           : row.kind === "bt_scan" ? root.btScanning
+                                           : row.kind === "bt_discoverable" ? root.btAdapter.discoverable
+                                           : false
+                                    onToggled: { root.selectedIndex = connDelegate.index; root.btActivateItem(row.entry) }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Label {
+                    id: connHint
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 20; rightMargin: 20 }
+                    height: visible ? 36 : 0
+                    visible: !root.wifiPasswordMode
+                    text: root.btError !== "" ? root.btError
+                        : root.wifiError !== "" ? root.wifiError
+                        : root.connSection === "wifi" ? "Enter to connect · R to rescan · Del to forget"
+                        : "Enter to connect · → device details · R to scan · Del to forget"
+                    color: root.btError !== "" || root.wifiError !== "" ? Theme.red : Theme.subtext
+                    font.pixelSize: Theme.textXs
+                    elide: Text.ElideRight
+                }
+
+                // Password prompt
+                Item {
+                    anchors { left: parent.left; right: parent.right; top: connHeader.bottom; bottom: parent.bottom }
+                    visible: root.wifiPasswordMode
+
+                    Column {
+                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 32; rightMargin: 32 }
+                        spacing: 6
+
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: root.wifiPendingNetwork ? root.wifiPendingNetwork.ssid : ""
+                            font.pixelSize: Theme.textLg
+                            font.weight: Font.DemiBold
+                        }
+
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "Enter the network password"
+                            color: Theme.subtext
+                            font.pixelSize: Theme.textSm
+                        }
+
+                        Item { width: 1; height: 12 }
+
+                        Rectangle {
+                            width: parent.width
+                            height: 42
+                            radius: Theme.radiusMd
+                            color: Theme.hover
+                            border.width: 1
+                            border.color: Theme.accent
+
+                            Row {
+                                anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
+                                spacing: 1
+
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "•".repeat(root.wifiPasswordInput.length)
+                                    font.pixelSize: Theme.textMd
+                                }
+
+                                Rectangle {
+                                    width: 2; height: 18
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: Theme.accent
+                                    visible: wifiCursorBlink.blinkOn
+                                }
+                            }
+
+                            Label {
+                                anchors { left: parent.left; leftMargin: 17; verticalCenter: parent.verticalCenter }
+                                visible: root.wifiPasswordInput === ""
+                                text: "Password"
+                                color: Theme.subtext
+                            }
+                        }
+
+                        Label {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            visible: root.wifiError !== ""
+                            text: root.wifiError
+                            color: Theme.red
+                            font.pixelSize: Theme.textSm
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+
+                Timer {
+                    id: wifiCursorBlink
+                    property bool blinkOn: true
+                    interval: 530
+                    repeat: true
+                    running: root.wifiPasswordMode
+                    onTriggered: blinkOn = !blinkOn
+                    onRunningChanged: if (!running) blinkOn = true
+                }
+            }
+
+            // ── Git / Docker / Claude (one list, root.devSection) ──
+            Item {
+                anchors.fill: parent
+                visible: ["git", "docker", "claude", "git_repos"].includes(root.activeSubPage)
 
                 PageHeader {
                     id: devHeader
-                    title: "Developer"
-                    detail: (GitRepos.fetching ? "Fetching…"
+                    title: root.devSection === "git" ? "Git" : root.devSection === "docker" ? "Docker" : "Claude usage"
+                    detail: root.devSection === "git"
+                          ? (GitRepos.fetching ? "Fetching…"
                              : GitRepos.attentionCount === 0 ? "Repos clean"
                              : GitRepos.attentionCount + " repos need attention")
-                          + (DockerStatus.available ? " · " + DockerStatus.runningStacks + " of " + DockerStatus.composeStacks.length + " stacks up" : "")
+                          : root.devSection === "docker"
+                          ? (DockerStatus.available ? DockerStatus.runningStacks + " of " + DockerStatus.composeStacks.length + " stacks up · "
+                                                      + DockerStatus.runningContainers + " containers running"
+                                                    : "Not reachable")
+                          : (ClaudeUsage.plan ? ClaudeUsage.plan.charAt(0).toUpperCase() + ClaudeUsage.plan.slice(1) + " plan" : "")
                     onBackClicked: keyNav.goBack()
                 }
 
@@ -3283,6 +3440,7 @@ Item {
                                 readonly property var r: modelData.r ?? null
                                 readonly property var st: modelData.s ?? null
                                 readonly property var c: modelData.c ?? null
+                                readonly property var l: modelData.l ?? null
                                 readonly property bool isDocker: kind === "stack" || kind === "stack_action" || kind === "container"
                                 readonly property bool busy: kind === "container" ? DockerStatus.isPending(c.id)
                                                            : st ? DockerStatus.isPending(st.name) : false
@@ -3292,15 +3450,18 @@ Item {
                                     : kind === "stack" ? "docker"
                                     : kind === "stack_action" ? (modelData.action === "stop" ? "stop" : modelData.action === "start" ? "play" : "restart")
                                     : kind === "container" ? ""
+                                    : kind === "claude_limit" ? "claude"
                                     : modelData.icon
                                 iconColor: kind === "repo" ? (GitRepos.needsAttention(r) ? Theme.yellow : Theme.subtext)
                                          : kind === "stack" ? root.dockerStackColor(st)
+                                         : kind === "claude_limit" && l.pct >= 70 ? ClaudeUsage.severity(l.pct)
                                          : Theme.subtext
                                 leading: kind === "container" ? containerDot : null
                                 label: kind === "repo" ? r.name
                                      : kind === "stack" ? st.name
                                      : kind === "stack_action" ? (modelData.action === "stop" ? "Stop stack" : modelData.action === "start" ? "Start stack" : "Restart stack")
                                      : kind === "container" ? (c.service || c.name)
+                                     : kind === "claude_limit" ? l.label
                                      : modelData.label
                                 labelColor: kind === "stack" && DockerStatus.running(st) === 0 ? Theme.subtext
                                           : kind === "container" && c.state !== "running" ? Theme.subtext
@@ -3308,6 +3469,10 @@ Item {
                                 sublabel: kind === "repo" ? r.branch + (r.upstream ? "" : " · no upstream")
                                         : kind === "stack" ? st.dir
                                         : kind === "git_fetch" && GitRepos.fetching ? "Fetching…"
+                                        : kind === "claude_refresh" && ClaudeUsage.source !== ""
+                                            ? "Updated " + ClaudeUsage.ago(ClaudeUsage.updated)
+                                              + (ClaudeUsage.source === "statusline" ? " from Claude Code" : "")
+                                        : kind === "claude_limit" ? ClaudeUsage.resetsIn(l.resets_at)
                                         : ""
                                 chevron: kind === "git_choose"
                                 onClicked: { root.selectedIndex = devDelegate.index; keyNav.activateItem() }
@@ -3373,6 +3538,23 @@ Item {
                                     color: devRow.kind === "container" && devRow.c.health === "unhealthy" ? Theme.red : Theme.subtext
                                     font.pixelSize: Theme.textSm
                                 }
+                                Meter {
+                                    visible: !!devRow.l
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 120
+                                    value: devRow.l ? devRow.l.pct : 0
+                                    warnAt: 70
+                                    critAt: 90
+                                }
+                                Label {
+                                    visible: !!devRow.l
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 36
+                                    horizontalAlignment: Text.AlignRight
+                                    text: devRow.l ? Math.round(devRow.l.pct) + "%" : ""
+                                    color: devRow.l && devRow.l.pct >= 70 ? ClaudeUsage.severity(devRow.l.pct) : Theme.subtext
+                                    font.pixelSize: Theme.textSm
+                                }
                                 Icon {
                                     visible: devRow.kind === "stack"
                                     anchors.verticalCenter: parent.verticalCenter
@@ -3389,209 +3571,12 @@ Item {
                 Label {
                     id: devHint
                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 20; rightMargin: 20 }
-                    height: 36
-                    text: "Enter on a repo opens a terminal · Enter or → expands a stack"
+                    height: visible ? 36 : 0
+                    visible: root.devSection !== "claude"
+                    text: root.devSection === "git" ? "Enter on a repo opens a terminal" : "Enter or → expands a stack"
                     color: Theme.subtext
                     font.pixelSize: Theme.textXs
                     elide: Text.ElideRight
-                }
-            }
-
-            // ── Emoji picker ───────────────────────────────────
-            Item {
-                anchors.fill: parent
-                visible: root.activeSubPage === "emoji"
-
-                PageHeader {
-                    id: emojiHeader
-                    title: "Emoji"
-                    detail: "Type to search"
-                    onBackClicked: keyNav.goBack()
-                }
-
-                ListView {
-                    id: emojiListView
-                    anchors { left: parent.left; right: parent.right; top: emojiHeader.bottom; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
-                    model: root.emojiList
-                    clip: true
-
-                    delegate: ListRow {
-                        id: emojiRow
-                        required property var modelData
-                        required property int index
-                        selected: root.selectedIndex === index
-                        label: modelData.n.charAt(0).toUpperCase() + modelData.n.slice(1)
-                        leading: Component {
-                            Text {
-                                width: 28
-                                text: emojiRow.modelData.e
-                                font.pixelSize: 20
-                                horizontalAlignment: Text.AlignHCenter
-                            }
-                        }
-                        onClicked: { root.selectedIndex = index; keyNav.activateItem() }
-
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: emojiRow.selected
-                            text: "Copy"
-                            color: Theme.subtext
-                            font.pixelSize: Theme.textSm
-                        }
-                    }
-                }
-            }
-
-            }
-
-            // ── Level-2 container (appearance sub-pages) ─────────────────
-            Item {
-                width: parent.width
-                height: parent.height
-                x: parent.width * (1.0 - keyNav.subOffset)
-
-            // ── Bluetooth device ──────────────────────────────
-            Item {
-                anchors.fill: parent
-                visible: root.activeSubPage === "bt_device"
-
-                readonly property var dev: root.btDetailDev
-
-                PageHeader {
-                    id: btDetailHeader
-                    title: parent.dev ? parent.dev.name : ""
-                    onBackClicked: keyNav.goBack()
-                }
-
-                ListView {
-                    id: btDetailList
-                    anchors { left: parent.left; right: parent.right; top: btDetailHeader.bottom; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
-                    model: root.btDetailItems
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-
-                    delegate: Loader {
-                        id: btdDelegate
-                        required property var modelData
-                        required property int index
-                        width: btDetailList.width
-                        sourceComponent: modelData.battery ? btdBattery : modelData.type === "section" ? btdSection : btdRow
-
-                        Component {
-                            id: btdBattery
-                            Column {
-                                width: btDetailList.width
-                                topPadding: 16
-                                bottomPadding: 4
-                                spacing: 10
-
-                                SectionLabel {
-                                    x: 20
-                                    text: btdDelegate.modelData.label
-                                }
-
-                                Repeater {
-                                    model: btdDelegate.modelData.battery
-                                    Item {
-                                        required property var modelData
-                                        x: 20
-                                        width: btDetailList.width - 40
-                                        height: 18
-
-                                        Label {
-                                            id: partLabel
-                                            anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                                            width: 84
-                                            text: modelData.label
-                                            color: Theme.subtext
-                                            font.pixelSize: Theme.textSm
-                                        }
-                                        Meter {
-                                            anchors { left: partLabel.right; right: partValue.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
-                                            value: modelData.level
-                                            fillColor: Theme.green
-                                            invertThresholds: true
-                                            warnAt: 30
-                                            critAt: 15
-                                        }
-                                        Label {
-                                            id: partValue
-                                            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                                            width: 36
-                                            horizontalAlignment: Text.AlignRight
-                                            text: modelData.level + "%"
-                                            font.pixelSize: Theme.textSm
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Component {
-                            id: btdSection
-                            Item {
-                                width: btDetailList.width
-                                height: 40
-                                SectionLabel {
-                                    anchors { left: parent.left; leftMargin: 20; bottom: parent.bottom; bottomMargin: 6 }
-                                    text: btdDelegate.modelData.label
-                                }
-                            }
-                        }
-
-                        Component {
-                            id: btdRow
-                            ListRow {
-                                id: drow
-                                readonly property var entry: btdDelegate.modelData
-                                readonly property string kind: entry.type
-                                readonly property var dev: root.btDetailDev
-                                readonly property bool isOutput: root.btDetailSink !== null && Pipewire.defaultAudioSink === root.btDetailSink
-                                readonly property bool isProfile: kind === "btd_profile" && root.btDetailCard !== null
-                                                                  && root.btDetailCard.active === entry.profile.id
-                                width: btDetailList.width
-                                selected: root.selectedIndex === btdDelegate.index
-                                icon: kind === "btd_connect" ? Theme.deviceIcon(dev ? dev.icon : "")
-                                    : kind === "btd_output" ? "speaker"
-                                    : kind === "btd_profile" ? (entry.profile.hifi ? "headphones" : "headset")
-                                    : kind === "btd_trusted" ? "shieldCheck"
-                                    : kind === "btd_blocked" ? "close"
-                                    : "trash"
-                                iconColor: kind === "btd_forget" ? Theme.red
-                                         : kind === "btd_connect" && dev && dev.connected ? Theme.accent
-                                         : Theme.subtext
-                                label: kind === "btd_connect" ? (!dev ? ""
-                                            : dev.state === BluetoothDeviceState.Connecting ? "Connecting…"
-                                            : dev.state === BluetoothDeviceState.Disconnecting ? "Disconnecting…"
-                                            : dev.connected ? "Disconnect" : "Connect")
-                                     : kind === "btd_profile" ? entry.profile.label
-                                     : entry.label
-                                labelColor: kind === "btd_forget" ? Theme.red : Theme.text
-                                sublabel: kind === "btd_connect" ? (dev ? (dev.connected ? "Connected" : "Not connected") + " · " + dev.address : "")
-                                        : kind === "btd_output" ? (isOutput ? "Playing through this device" : "Switch the default output here")
-                                        : kind === "btd_profile" ? entry.profile.sub
-                                        : kind === "btd_trusted" ? "Lets the device reconnect on its own"
-                                        : kind === "btd_blocked" ? "Refuse all connections from this device"
-                                        : ""
-                                onClicked: { root.selectedIndex = btdDelegate.index; root.btActivateDetailItem(entry) }
-
-                                Icon {
-                                    visible: (drow.kind === "btd_output" && drow.isOutput) || drow.isProfile
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: "check"
-                                    size: 18
-                                    color: Theme.accent
-                                }
-
-                                Toggle {
-                                    visible: drow.kind === "btd_trusted" || drow.kind === "btd_blocked"
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    checked: !drow.dev ? false : drow.kind === "btd_trusted" ? drow.dev.trusted : drow.dev.blocked
-                                    onToggled: { root.selectedIndex = btdDelegate.index; root.btActivateDetailItem(drow.entry) }
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
@@ -3907,51 +3892,6 @@ Item {
                 }
             }
 
-            // ── Choose Git repositories ───────────────────────────
-            Item {
-                anchors.fill: parent
-                visible: root.activeSubPage === "git_repos"
-
-                PageHeader {
-                    id: gitReposHeader
-                    title: "Choose repositories"
-                    detail: GitRepos.shown.length + " of " + GitRepos.repos.length + " shown"
-                    onBackClicked: keyNav.goBack()
-                }
-
-                ListView {
-                    id: gitRepoList
-                    anchors { left: parent.left; right: parent.right; top: gitReposHeader.bottom; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
-                    model: root.gitRepoItems
-                    clip: true
-
-                    delegate: ListRow {
-                        id: gitRepoRow
-                        required property var modelData
-                        required property int index
-                        readonly property bool shown: GitRepos.hidden.indexOf(modelData.name) < 0
-                        selected: root.selectedIndex === index
-                        icon: "git"
-                        label: modelData.name
-                        labelColor: shown ? Theme.text : Theme.subtext
-                        onClicked: { root.selectedIndex = index; keyNav.activateItem() }
-
-                        Toggle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            checked: gitRepoRow.shown
-                            interactive: false
-                        }
-                    }
-                }
-
-                EmptyState {
-                    anchors.centerIn: parent
-                    visible: GitRepos.repos.length === 0
-                    icon: "git"
-                    text: "No repositories found in ~/dev"
-                }
-            }
-
             // ── Wallpaper Tags ────────────────────────────────────
             Item {
                 anchors.fill: parent
@@ -4036,6 +3976,204 @@ Item {
                             font.pixelSize: Theme.textSm
                         }
                     }
+                }
+            }
+
+            }
+
+            // ── Level-3 container (pages below a level-2 page) ──
+            Item {
+                width: parent.width
+                height: parent.height
+                x: parent.width * (1.0 - keyNav.sub2Offset)
+
+            // ── Bluetooth device ──────────────────────────────
+            Item {
+                anchors.fill: parent
+                visible: root.activeSubPage === "bt_device"
+
+                readonly property var dev: root.btDetailDev
+
+                PageHeader {
+                    id: btDetailHeader
+                    title: parent.dev ? parent.dev.name : ""
+                    onBackClicked: keyNav.goBack()
+                }
+
+                ListView {
+                    id: btDetailList
+                    anchors { left: parent.left; right: parent.right; top: btDetailHeader.bottom; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
+                    model: root.btDetailItems
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    delegate: Loader {
+                        id: btdDelegate
+                        required property var modelData
+                        required property int index
+                        width: btDetailList.width
+                        sourceComponent: modelData.battery ? btdBattery : modelData.type === "section" ? btdSection : btdRow
+
+                        Component {
+                            id: btdBattery
+                            Column {
+                                width: btDetailList.width
+                                topPadding: 16
+                                bottomPadding: 4
+                                spacing: 10
+
+                                SectionLabel {
+                                    x: 20
+                                    text: btdDelegate.modelData.label
+                                }
+
+                                Repeater {
+                                    model: btdDelegate.modelData.battery
+                                    Item {
+                                        required property var modelData
+                                        x: 20
+                                        width: btDetailList.width - 40
+                                        height: 18
+
+                                        Label {
+                                            id: partLabel
+                                            anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                                            width: 84
+                                            text: modelData.label
+                                            color: Theme.subtext
+                                            font.pixelSize: Theme.textSm
+                                        }
+                                        Meter {
+                                            anchors { left: partLabel.right; right: partValue.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                            value: modelData.level
+                                            fillColor: Theme.green
+                                            invertThresholds: true
+                                            warnAt: 30
+                                            critAt: 15
+                                        }
+                                        Label {
+                                            id: partValue
+                                            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                            width: 36
+                                            horizontalAlignment: Text.AlignRight
+                                            text: modelData.level + "%"
+                                            font.pixelSize: Theme.textSm
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: btdSection
+                            Item {
+                                width: btDetailList.width
+                                height: 40
+                                SectionLabel {
+                                    anchors { left: parent.left; leftMargin: 20; bottom: parent.bottom; bottomMargin: 6 }
+                                    text: btdDelegate.modelData.label
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: btdRow
+                            ListRow {
+                                id: drow
+                                readonly property var entry: btdDelegate.modelData
+                                readonly property string kind: entry.type
+                                readonly property var dev: root.btDetailDev
+                                readonly property bool isOutput: root.btDetailSink !== null && Pipewire.defaultAudioSink === root.btDetailSink
+                                readonly property bool isProfile: kind === "btd_profile" && root.btDetailCard !== null
+                                                                  && root.btDetailCard.active === entry.profile.id
+                                width: btDetailList.width
+                                selected: root.selectedIndex === btdDelegate.index
+                                icon: kind === "btd_connect" ? Theme.deviceIcon(dev ? dev.icon : "")
+                                    : kind === "btd_output" ? "speaker"
+                                    : kind === "btd_profile" ? (entry.profile.hifi ? "headphones" : "headset")
+                                    : kind === "btd_trusted" ? "shieldCheck"
+                                    : kind === "btd_blocked" ? "close"
+                                    : "trash"
+                                iconColor: kind === "btd_forget" ? Theme.red
+                                         : kind === "btd_connect" && dev && dev.connected ? Theme.accent
+                                         : Theme.subtext
+                                label: kind === "btd_connect" ? (!dev ? ""
+                                            : dev.state === BluetoothDeviceState.Connecting ? "Connecting…"
+                                            : dev.state === BluetoothDeviceState.Disconnecting ? "Disconnecting…"
+                                            : dev.connected ? "Disconnect" : "Connect")
+                                     : kind === "btd_profile" ? entry.profile.label
+                                     : entry.label
+                                labelColor: kind === "btd_forget" ? Theme.red : Theme.text
+                                sublabel: kind === "btd_connect" ? (dev ? (dev.connected ? "Connected" : "Not connected") + " · " + dev.address : "")
+                                        : kind === "btd_output" ? (isOutput ? "Playing through this device" : "Switch the default output here")
+                                        : kind === "btd_profile" ? entry.profile.sub
+                                        : kind === "btd_trusted" ? "Lets the device reconnect on its own"
+                                        : kind === "btd_blocked" ? "Refuse all connections from this device"
+                                        : ""
+                                onClicked: { root.selectedIndex = btdDelegate.index; root.btActivateDetailItem(entry) }
+
+                                Icon {
+                                    visible: (drow.kind === "btd_output" && drow.isOutput) || drow.isProfile
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "check"
+                                    size: 18
+                                    color: Theme.accent
+                                }
+
+                                Toggle {
+                                    visible: drow.kind === "btd_trusted" || drow.kind === "btd_blocked"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    checked: !drow.dev ? false : drow.kind === "btd_trusted" ? drow.dev.trusted : drow.dev.blocked
+                                    onToggled: { root.selectedIndex = btdDelegate.index; root.btActivateDetailItem(drow.entry) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Choose Git repositories ───────────────────────────
+            Item {
+                anchors.fill: parent
+                visible: root.activeSubPage === "git_repos"
+
+                PageHeader {
+                    id: gitReposHeader
+                    title: "Choose repositories"
+                    detail: GitRepos.shown.length + " of " + GitRepos.repos.length + " shown"
+                    onBackClicked: keyNav.goBack()
+                }
+
+                ListView {
+                    id: gitRepoList
+                    anchors { left: parent.left; right: parent.right; top: gitReposHeader.bottom; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
+                    model: root.gitRepoItems
+                    clip: true
+
+                    delegate: ListRow {
+                        id: gitRepoRow
+                        required property var modelData
+                        required property int index
+                        readonly property bool shown: GitRepos.hidden.indexOf(modelData.name) < 0
+                        selected: root.selectedIndex === index
+                        icon: "git"
+                        label: modelData.name
+                        labelColor: shown ? Theme.text : Theme.subtext
+                        onClicked: { root.selectedIndex = index; keyNav.activateItem() }
+
+                        Toggle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            checked: gitRepoRow.shown
+                            interactive: false
+                        }
+                    }
+                }
+
+                EmptyState {
+                    anchors.centerIn: parent
+                    visible: GitRepos.repos.length === 0
+                    icon: "git"
+                    text: "No repositories found in ~/dev"
                 }
             }
 
@@ -4127,7 +4265,8 @@ Item {
                          : modelData.label
                     mono: kind === "clipboard" || kind === "file"
                     sublabel: kind === "layout" ? modelData.desc
-                            : kind === "menu" ? "Menu"
+                            : kind === "menu" ? (modelData.parent ? root.pagePath(modelData.parent) : "Menu")
+                            : kind === "page_row" ? (modelData.sub || root.pagePath(modelData.page))
                             : kind === "git_repo" ? "Git · " + modelData.r.branch
                                 + (GitRepos.needsAttention(modelData.r) ? " · " + [modelData.r.changed + modelData.r.untracked > 0 ? (modelData.r.changed + modelData.r.untracked) + " changed" : "",
                                     modelData.r.ahead > 0 ? modelData.r.ahead + " to push" : "",
@@ -4148,6 +4287,7 @@ Item {
                             : kind === "palette" ? "Color palette"
                             : ""
                     icon: kind === "menu" ? (modelData.icon || "cog")
+                        : kind === "page_row" ? modelData.icon
                         : kind === "git_repo" ? "git"
                         : kind === "docker_stack" || kind === "docker_container" ? "docker"
                         : kind === "file" ? (modelData.isDir ? "folder" : "file")
@@ -4223,7 +4363,7 @@ Item {
 
                     Icon {
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: resultRow.kind === "menu" || (resultRow.kind === "file" && resultRow.modelData.isDir)
+                        visible: resultRow.kind === "menu" || resultRow.kind === "page_row" || (resultRow.kind === "file" && resultRow.modelData.isDir)
                         name: "chevronRight"
                         size: 16
                         color: Theme.subtext
