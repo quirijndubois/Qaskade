@@ -4,7 +4,42 @@ local browser = "firefox"
 
 local mainMod = "ALT"
 
-hl.bind(mainMod .. " + Tab", hl.dsp.focus({ workspace = "previous" }))
+-- Alt+Tab goes to the most recently used workspace that still has windows;
+-- plain "previous" would also return to an empty one.
+local wsHistory = {}
+hl.on("workspace.active", function()
+	local ws = hl.get_active_workspace()
+	if not ws or ws.special or not ws.id then
+		return
+	end
+	for i = #wsHistory, 1, -1 do
+		if wsHistory[i] == ws.id then
+			table.remove(wsHistory, i)
+		end
+	end
+	table.insert(wsHistory, ws.id)
+end)
+
+hl.bind(mainMod .. " + Tab", function()
+	local current = hl.get_active_workspace()
+	local currentId = current and current.id
+	local function usable(ws)
+		return ws and not ws.special and ws.id ~= currentId and not ws.is_empty
+	end
+	for i = #wsHistory, 1, -1 do
+		if usable(hl.get_workspace(wsHistory[i])) then
+			hl.dispatch(hl.dsp.focus({ workspace = wsHistory[i] }))
+			return
+		end
+	end
+	-- Nothing in the history (e.g. right after a reload): any other non-empty one
+	for _, ws in ipairs(hl.get_workspaces()) do
+		if usable(ws) then
+			hl.dispatch(hl.dsp.focus({ workspace = ws.id }))
+			return
+		end
+	end
+end)
 hl.bind(mainMod .. " + SHIFT + Tab", hl.dsp.focus({ workspace = "m-1" }))
 
 hl.bind(mainMod .. " + Q", hl.dsp.exec_cmd(terminal))

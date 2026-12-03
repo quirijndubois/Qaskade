@@ -34,7 +34,7 @@ title: Keybinds
 |---|---|
 | `Alt + 1–9 / 0` | Switch to workspace |
 | `Alt + Shift + 1–9 / 0` | Move window to workspace |
-| `Alt + Tab` | Toggle between current and previous workspace |
+| `Alt + Tab` | Toggle to the most recently used workspace that has windows |
 | `Alt + Shift + Tab` | Cycle workspaces backward |
 
 ## System
