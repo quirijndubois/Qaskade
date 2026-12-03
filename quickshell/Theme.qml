@@ -126,7 +126,6 @@ Singleton {
         viewDashboard:      "\u{F056E}",
         tag:                "\u{F04F9}",
         monitor:            "\u{F0379}",
-        monitorOff:         "\u{F0D90}",
         play:               "\u{F040A}",
         pause:              "\u{F03E4}",
         next:               "\u{F04AD}",

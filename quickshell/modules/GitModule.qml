@@ -3,17 +3,63 @@ import Quickshell
 import "../"
 import "../components"
 
-// Git status of the repos under ~/dev (state lives in GitRepos). The bar shows
-// how many repos have local changes, unpushed or unpulled commits.
+// Git status of the repos under ~/dev (state lives in GitRepos). Next to the
+// glyph the bar draws a tiny commit graph whose nodes light up when any repo
+// has commits to pull, commits to push or local changes.
 BarText {
     id: root
 
     icon: "git"
     iconColor: GitRepos.attentionCount > 0 ? Theme.text : Theme.subtext
-    text: GitRepos.attentionCount > 0 ? String(GitRepos.attentionCount) : ""
-    color: GitRepos.behindCount > 0 ? Theme.yellow : Theme.text
     moduleId: "git"
     modulePopup: popup
+
+    // Top to bottom, remote to working tree: pull, push, changes
+    trailing: Item {
+        id: graph
+
+        readonly property real h: Theme.barFontSize + 9
+        readonly property real node: 5
+        readonly property real gap: (h - 3 * node) / 2
+        readonly property var lit: [
+            GitRepos.behindCount > 0,
+            GitRepos.shown.some(r => r.ahead > 0),
+            GitRepos.shown.some(r => r.changed + r.untracked > 0)
+        ]
+        readonly property var tints: [Theme.red, Theme.accent, Theme.yellow]
+
+        width: node
+        height: h
+
+        // Edges between the nodes
+        Repeater {
+            model: 2
+            Rectangle {
+                required property int index
+                x: (graph.node - 1) / 2
+                y: index * (graph.node + graph.gap) + graph.node
+                width: 1
+                height: graph.gap
+                color: Theme.alpha(Theme.text, 0.25)
+            }
+        }
+
+        Repeater {
+            model: 3
+            Rectangle {
+                required property int index
+                readonly property bool on: graph.lit[index]
+                y: index * (graph.node + graph.gap)
+                width: graph.node
+                height: graph.node
+                radius: width / 2
+                color: on ? graph.tints[index] : Theme.alpha(Theme.text, 0.25)
+                scale: on ? 1 : 0.6
+                Behavior on color { ColorAnimation { duration: 250 } }
+                Behavior on scale { NumberAnimation { duration: 250; easing.type: Easing.OutBack } }
+            }
+        }
+    }
 
     Connections {
         target: BarHover

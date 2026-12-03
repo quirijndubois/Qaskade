@@ -4,16 +4,19 @@ import "../"
 import "../components"
 
 // Docker compose stacks and their containers (state lives in DockerStatus).
-// The bar shows how many stacks are up; yellow when one is partly down or unhealthy.
+// The bar shows the whale, with a "!" when a stack is partly down (yellow) or
+// a container is unhealthy (red).
 BarText {
     id: root
 
+    readonly property bool unhealthy: DockerStatus.stacks.some(st => DockerStatus.unhealthy(st) > 0)
+    readonly property bool problem: DockerStatus.available && (unhealthy || DockerStatus.degradedStacks > 0)
+
     icon: "docker"
     iconColor: !DockerStatus.available ? Theme.subtext
-             : DockerStatus.degradedStacks > 0 ? Theme.yellow
              : DockerStatus.runningContainers > 0 ? Theme.text : Theme.subtext
-    text: DockerStatus.available && DockerStatus.runningStacks > 0 ? String(DockerStatus.runningStacks) : ""
-    color: DockerStatus.degradedStacks > 0 ? Theme.yellow : Theme.text
+    text: problem ? "!" : ""
+    color: unhealthy ? Theme.red : Theme.yellow
     moduleId: "docker"
     modulePopup: popup
 

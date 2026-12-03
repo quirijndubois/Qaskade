@@ -15,13 +15,13 @@ Hypridle manages idle timeouts - turning off displays and locking the session af
 
 | Idle time | Action |
 |---|---|
-| 4.5 minutes | Countdown in the center notch |
+| 4.5 minutes | Countdown in the middle of the screen |
 | 5 minutes | Displays off, keyboard backlight disabled |
 | ~17 minutes | Screen locked |
 
 ### Idle Warning
 
-For the last 30 seconds before the displays turn off, the center notch shows a countdown: "Screen off in", a draining bar and the seconds left, turning yellow for the final 10. Moving the mouse or pressing a key dismisses it and restarts the idle timer.
+For the last 30 seconds before the displays turn off, a card in the middle of every screen counts down the seconds inside a draining ring, turning yellow for the final 10. Moving the mouse or pressing a key dismisses it and restarts the idle timer. The card lets clicks through and never takes keyboard focus.
 
 ### Fullscreen Windows
 
@@ -75,7 +75,7 @@ Also uses `solaar` to disable the `MX Mechanical Mini` keyboard backlight on sle
 
 ### Warning Listener (270s)
 
-At 4.5 minutes idle, `qs ipc call idle warn 30` makes the center notch count down the 30 seconds until the display listener fires. The countdown is the `idle` mode of the center `Island` in `shell.qml`, ahead of the volume/brightness OSD. On any input, hypridle runs `on-resume`, and `qs ipc call idle cancel` collapses the notch. If the cancel never arrives, the notch hides itself 5 seconds after the countdown ends. When you change the display timeout, keep this one 30 seconds before it, or pass the gap you choose to `warn`.
+At 4.5 minutes idle, `qs ipc call idle warn 30` starts a 30-second countdown until the display listener fires. `shell.qml` keeps the countdown state and passes it to `windows/IdleWarning.qml`: one unanchored `PanelWindow` per screen on the Overlay layer, which the compositor centers. An empty input `mask` makes it click-through. On any input, hypridle runs `on-resume`, and `qs ipc call idle cancel` fades the card out. If the cancel never arrives, the card hides itself 5 seconds after the countdown ends. When you change the display timeout, keep this one 30 seconds before it, or pass the gap you choose to `warn`.
 
 ### Display Listener (300s)
 

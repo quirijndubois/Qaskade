@@ -59,7 +59,7 @@ IpcHandler { target: "clipboard"
 }
 
 IpcHandler { target: "idle"
-    // Called by hypridle: count down `seconds` in the center notch, or stop
+    // Called by hypridle: show the idle countdown for `seconds`, or hide it
     function warn(seconds: string): void
     function cancel(): void
 }
