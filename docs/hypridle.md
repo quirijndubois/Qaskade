@@ -15,8 +15,13 @@ Hypridle manages idle timeouts - turning off displays and locking the session af
 
 | Idle time | Action |
 |---|---|
+| 4.5 minutes | Countdown in the center notch |
 | 5 minutes | Displays off, keyboard backlight disabled |
 | ~17 minutes | Screen locked |
+
+### Idle Warning
+
+For the last 30 seconds before the displays turn off, the center notch shows a countdown: "Screen off in", a draining bar and the seconds left, turning yellow for the final 10. Moving the mouse or pressing a key dismisses it and restarts the idle timer.
 
 ### Fullscreen Windows
 
@@ -35,6 +40,14 @@ Edit `hypr/hypridle.conf` and change the `timeout` values (in seconds), then re-
 ## Internals
 
 **File:** `hypr/hypridle.conf`
+
+```ini
+listener {
+    timeout    = 270
+    on-timeout = qs ipc call idle warn 30
+    on-resume  = qs ipc call idle cancel
+}
+```
 
 ```ini
 general {
@@ -59,6 +72,10 @@ listener {
 Runs immediately when the system suspends. Uses Quickshell IPC (`qs ipc call lock lock`) to engage the Wayland session lock before the system sleeps, ensuring the screen is locked on wake.
 
 Also uses `solaar` to disable the `MX Mechanical Mini` keyboard backlight on sleep and re-enable it on wake. The `solaar` commands are specific to this hardware - remove or adapt them for your setup.
+
+### Warning Listener (270s)
+
+At 4.5 minutes idle, `qs ipc call idle warn 30` makes the center notch count down the 30 seconds until the display listener fires. The countdown is the `idle` mode of the center `Island` in `shell.qml`, ahead of the volume/brightness OSD. On any input, hypridle runs `on-resume`, and `qs ipc call idle cancel` collapses the notch. If the cancel never arrives, the notch hides itself 5 seconds after the countdown ends. When you change the display timeout, keep this one 30 seconds before it, or pass the gap you choose to `warn`.
 
 ### Display Listener (300s)
 

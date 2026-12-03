@@ -18,6 +18,14 @@ ShellRoot {
     property bool barVisible: true
     property bool wallpaperPickerOpen: false
 
+    // Countdown before the screens go off: hypridle calls `idle warn <s>`
+    // shortly before its timeout and `idle cancel` on any input.
+    property bool idleWarning: false
+    property real idleDeadline: 0
+    property real idleDuration: 1
+    property int idleRemaining: 0
+    property real idleFraction: 0
+
     // Monitor whose center notch hosts the settings / wallpaper panel.
     property string hostMonitor: ""
 
@@ -86,6 +94,33 @@ ShellRoot {
         target: "osd"
 
         function brightness(pct: string): void { OsdState.showBrightness(parseInt(pct)) }
+    }
+
+    IpcHandler {
+        target: "idle"
+
+        function warn(seconds: string): void {
+            const s = Math.max(1, parseInt(seconds) || 30)
+            root.idleDuration = s * 1000
+            root.idleDeadline = Date.now() + s * 1000
+            root.idleRemaining = s
+            root.idleFraction = 1
+            root.idleWarning = true
+        }
+        function cancel(): void { root.idleWarning = false }
+    }
+
+    Timer {
+        interval: 250
+        running: root.idleWarning
+        repeat: true
+        onTriggered: {
+            const left = root.idleDeadline - Date.now()
+            root.idleRemaining = Math.max(0, Math.ceil(left / 1000))
+            root.idleFraction = Math.max(0, left / root.idleDuration)
+            // In case the cancel never arrives
+            if (left < -5000) root.idleWarning = false
+        }
     }
 
     IpcHandler {
@@ -219,6 +254,7 @@ ShellRoot {
                                                   : isHost && root.wallpaperPickerOpen ? "wallpaper"
                                                   : ""
                 readonly property string centerMode: panelMode !== "" ? panelMode
+                                                   : root.idleWarning ? "idle"
                                                    : OsdState.active ? "osd"
                                                    : barStrip.clipboardActive ? "clipboard"
                                                    : barStrip.notifActive ? "notification"
@@ -371,17 +407,20 @@ ShellRoot {
                         y: -(height + 4) * hideP
                         instant: panel.fullscreenHere && hideP >= 1
                         readonly property int osdWidth: 260
+                        readonly property int idleWidth: 300
                         readonly property real wallpaperWidth: Math.min(panel.width - 2 * (Theme.gapsOut + shoulder + padding), 1240)
 
                         contentWidth: mode === "settings"     ? settingsWindow.implicitWidth
                                     : mode === "wallpaper"    ? wallpaperWidth
                                     : mode === "osd"          ? osdWidth
+                                    : mode === "idle"         ? idleWidth
                                     : mode === "clipboard"    ? clipboardRow.implicitWidth
                                     : mode === "notification" ? Math.min(Math.max(notifCard.implicitWidth, 220), 420)
                                     : centerRow.implicitWidth
                         contentHeight: mode === "settings"     ? settingsWindow.implicitHeight + 12
                                      : mode === "wallpaper"    ? wallpaperPicker.implicitHeight + 14
                                      : mode === "osd"          ? Theme.barHeight + 6
+                                     : mode === "idle"         ? Theme.barHeight + 6
                                      : mode === "notification" ? 58
                                      : Theme.barHeight
 
@@ -532,6 +571,66 @@ ShellRoot {
                                 color: OsdState.muted ? Theme.subtext : Theme.text
                                 font.pixelSize: Theme.textSm
                                 font.weight: Font.Medium
+                            }
+                        }
+
+                        // ── Idle countdown ────────────────────────────
+                        NotchView {
+                            id: idleView
+                            current: centerIsland.mode === "idle"
+                            anchors.centerIn: parent
+                            width: centerIsland.idleWidth
+                            height: Theme.barHeight + 6
+
+                            readonly property bool urgent: root.idleRemaining <= 10
+                            property color tint: urgent ? Theme.yellow : Theme.text
+                            Behavior on tint { ColorAnimation { duration: 300 } }
+
+                            Icon {
+                                id: idleIcon
+                                anchors { left: parent.left; leftMargin: 2; verticalCenter: parent.verticalCenter }
+                                size: 16
+                                name: "monitorOff"
+                                color: idleView.tint
+                            }
+
+                            Label {
+                                id: idleLabel
+                                anchors { left: idleIcon.right; leftMargin: 10; verticalCenter: parent.verticalCenter }
+                                text: "Screen off in"
+                                color: Theme.subtext
+                                font.pixelSize: Theme.textSm
+                            }
+
+                            // Drains towards the timeout
+                            Rectangle {
+                                anchors {
+                                    left: idleLabel.right; leftMargin: 12
+                                    right: idleValue.left; rightMargin: 12
+                                    verticalCenter: parent.verticalCenter
+                                }
+                                height: 5
+                                radius: 2.5
+                                color: Theme.track
+
+                                Rectangle {
+                                    width: parent.width * root.idleFraction
+                                    height: parent.height
+                                    radius: parent.radius
+                                    color: idleView.tint
+                                    Behavior on width { NumberAnimation { duration: 250 } }
+                                }
+                            }
+
+                            RollingText {
+                                id: idleValue
+                                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                text: root.idleRemaining + "s"
+                                color: idleView.tint
+                                font.pixelSize: Theme.textSm
+                                font.weight: Font.Medium
+                                duration: 300
+                                stagger: 40
                             }
                         }
 

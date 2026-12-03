@@ -57,6 +57,12 @@ IpcHandler { target: "theme"
 IpcHandler { target: "clipboard"
     function copied() { root.clipboardCopied() }
 }
+
+IpcHandler { target: "idle"
+    // Called by hypridle: count down `seconds` in the center notch, or stop
+    function warn(seconds: string): void
+    function cancel(): void
+}
 ```
 
 These are called from the command line with:

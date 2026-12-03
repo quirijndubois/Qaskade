@@ -30,6 +30,7 @@ The center notch also shows incoming notifications and a "Copied" confirmation f
 The center notch grows into whatever needs attention, Dynamic Island style:
 
 - **Volume / brightness** - widens into a level bar for 1.5 seconds
+- **Idle warning** - counts down the last 30 seconds before the screens turn off (see [Hypridle](hypridle.html))
 - **Notifications** - grows into a two-line banner with the app and summary
 - **Clipboard** - shows a short "Copied" confirmation
 - **Settings** (`Alt + S`, `Alt + Space`, …) - expands into the full settings panel
