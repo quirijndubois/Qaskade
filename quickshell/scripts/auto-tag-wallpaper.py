@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 import sys, base64, json, os, argparse, urllib.request
 
+# Shared wallpaper index (recursive file list, folder tags)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from wallpaper_index import list_wallpapers, folder_tags
+
 OLLAMA    = "http://localhost:11434"
 WP_DIR    = os.path.expanduser("~/wallpapers")
 TAGS_FILE = os.path.join(WP_DIR, ".tags")
 HINTS_FILE = os.path.join(WP_DIR, ".tag-hints")
-EXTS      = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 
 STANDARD_TAGS = (
     "nature, city, space, abstract, anime, architecture, portrait, "
@@ -29,7 +32,7 @@ def load_hints():
     except Exception:
         return []
 
-def tag_image(image_path, hints, vision_model, text_model):
+def tag_image(image_path, hints, vision_model, text_model, folders=()):
     with open(image_path, "rb") as f:
         data = base64.standard_b64encode(f.read()).decode()
 
@@ -46,6 +49,13 @@ def tag_image(image_path, hints, vision_model, text_model):
         f"Prioritise these tags if they fit: {', '.join(hints)}.\n"
         if hints else ""
     )
+    # The folders the user sorted this wallpaper into say what it is; they are
+    # already tags, so ask for tags that fit alongside them.
+    if folders:
+        hint_line += (
+            f"The user filed this wallpaper under: {', '.join(folders)}. "
+            "Don't repeat those; add tags that fit alongside them.\n"
+        )
 
     raw = _post("/api/generate", {
         "model":  text_model,
@@ -74,10 +84,8 @@ def main():
                         help="clear all existing tags and retag from scratch")
     args = parser.parse_args()
 
-    all_files = sorted(
-        f for f in os.listdir(WP_DIR)
-        if os.path.splitext(f)[1].lower() in EXTS
-    )
+    # Relative paths, including wallpapers in subfolders ("nature/forest.jpg")
+    all_files = list_wallpapers(WP_DIR)
 
     if args.retag:
         tags = {}
@@ -101,7 +109,10 @@ def main():
         path = os.path.join(WP_DIR, filename)
         print(f"[{i}/{total}] {filename}", file=sys.stderr, flush=True)
         try:
-            new_tags = tag_image(path, hints, args.vision_model, args.text_model)
+            folders = folder_tags(filename)
+            new_tags = tag_image(path, hints, args.vision_model, args.text_model, folders)
+            # Folder tags are derived on every read (wallpaper_index.py), not stored
+            new_tags = [t for t in (new_tags or []) if t not in folders]
             if new_tags:
                 existing = tags.get(filename, [])
                 tags[filename] = list(dict.fromkeys(existing + new_tags))
@@ -113,7 +124,8 @@ def main():
     # Strip tags that don't meet the minimum category size
     if args.min_cat > 1:
         from collections import Counter
-        counts = Counter(tag for ts in tags.values() for tag in ts)
+        counts = Counter(tag for f in all_files
+                         for tag in set(folder_tags(f)) | set(tags.get(f, [])))
         rare   = {tag for tag, n in counts.items() if n < args.min_cat}
         if rare:
             print(f"pruning rare tags (<{args.min_cat}): {', '.join(sorted(rare))}", file=sys.stderr, flush=True)

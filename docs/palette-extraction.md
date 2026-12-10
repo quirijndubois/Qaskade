@@ -93,7 +93,7 @@ Saturation is rewarded (subtracted from score) to prefer vivid colors. The top 3
 
 `random-wallpaper.sh`:
 
-1. Lists files in `~/wallpapers/`
+1. Lists the wallpapers with `wallpaper_index.py` (subfolders included). If a category is pinned in the picker (`~/.config/quickshell/wallpaper-category`), only wallpapers with that tag count, and folder names are tags. An empty category falls back to all wallpapers.
 2. Picks one randomly with `$RANDOM`
 3. Picks a random `awww` transition type from: `fade left right top bottom wipe wave grow center any outer`
 4. Launches `awww img ... "$wallpaper"` in the background

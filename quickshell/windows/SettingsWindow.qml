@@ -992,6 +992,9 @@ Item {
             GitRepos.refresh()
             DockerStatus.refresh()
             ClaudeUsage.refresh(false)
+            // Pick up wallpapers added since the last open (search results)
+            listProc.running = false
+            listProc.running = true
             Qt.callLater(() => keyNav.forceActiveFocus())
         } else {
             _pendingPage = "main"
@@ -999,13 +1002,19 @@ Item {
     }
 
     // ── Discovery processes ────────────────────────────────────
+    // Wallpapers for search: paths relative to ~/wallpapers (subfolders
+    // included) and their tags (stored .tags plus one per folder).
     Process {
         id: listProc
-        command: ["sh", "-c", "ls \"$HOME/wallpapers/\""]
+        command: ["sh", "-c",
+            "python3 \"$HOME/.config/quickshell/scripts/wallpaper_index.py\" 2>/dev/null || echo '{}'"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
-                root.wallpaperFiles = this.text.trim().split("\n").filter(f => f.length > 0)
+                let idx = {}
+                try { idx = JSON.parse(this.text.trim()) } catch(e) {}
+                root.wallpaperFiles = Array.isArray(idx.files) ? idx.files : []
+                root.wallpaperTags = idx.tags || {}
             }
         }
     }
@@ -1435,28 +1444,17 @@ Item {
     }
 
     Process { id: saveItemsProc }
-    Process { id: saveTagsProc }
     Process { id: clipProc; stdout: StdioCollector {} }
-
-    Process {
-        id: loadTagsProc
-        command: ["sh", "-c",
-            "cat \"$HOME/wallpapers/.tags\" 2>/dev/null || echo '{}'"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try { root.wallpaperTags = JSON.parse(this.text.trim()) } catch(e) {}
-            }
-        }
-    }
 
     Process {
         id: loadWpConfigProc
         command: ["sh", "-c",
             "printf '%s' \"$(cat \"$HOME/wallpapers/.tag-hints\" 2>/dev/null)\"; echo '---'; " +
             "cat \"$HOME/wallpapers/.min-cat-size\" 2>/dev/null || echo '1'; echo '---'; " +
-            "ls \"$HOME/wallpapers/\" 2>/dev/null | grep -icE '\\.(jpg|jpeg|png|webp|gif)$'; echo '---'; " +
-            "python3 -c \"import sys,json; d=json.load(open(sys.argv[1])); print(len(d))\" \"$HOME/wallpapers/.tags\" 2>/dev/null || echo '0'; echo '---'; " +
+            // Total wallpapers (subfolders included), then how many have stored (auto) tags
+            "python3 -c \"import sys; sys.path.insert(0, sys.argv[1]); import wallpaper_index as w; " +
+            "f = w.list_wallpapers(); s = w.load_stored_tags(); print(len(f)); print('---'); print(sum(1 for x in f if s.get(x)))\" " +
+            "\"$HOME/.config/quickshell/scripts\" 2>/dev/null || printf '0\\n---\\n0\\n'; echo '---'; " +
             "cat \"$HOME/wallpapers/.vision-model\" 2>/dev/null || echo 'moondream'; echo '---'; " +
             "cat \"$HOME/wallpapers/.text-model\" 2>/dev/null || echo 'qwen2.5-coder:7b'"
         ]
@@ -2062,28 +2060,6 @@ Item {
         const current = Theme[id] || "disabled"
         const idx = positions.indexOf(current)
         Theme[id] = positions[(idx + 1) % positions.length]
-    }
-
-    function saveWallpaperTags() {
-        const safe = JSON.stringify(root.wallpaperTags).replace(/'/g, "'\\''")
-        saveTagsProc.command = ["sh", "-c",
-            "printf '%s' '" + safe + "' > \"$HOME/wallpapers/.tags\""]
-        saveTagsProc.running = false
-        saveTagsProc.running = true
-    }
-
-    function toggleWallpaperTag(filename, tag) {
-        tag = tag.trim().toLowerCase()
-        if (!tag) return
-        const tags = Array.from(root.wallpaperTags[filename] || [])
-        const idx = tags.indexOf(tag)
-        if (idx >= 0) tags.splice(idx, 1)
-        else tags.push(tag)
-        const updated = Object.assign({}, root.wallpaperTags)
-        if (tags.length === 0) delete updated[filename]
-        else updated[filename] = tags
-        root.wallpaperTags = updated
-        root.saveWallpaperTags()
     }
 
     function startWpAutoTag() {

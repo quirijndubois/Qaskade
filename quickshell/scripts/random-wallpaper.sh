@@ -1,27 +1,20 @@
 #!/bin/bash
 WP_DIR="$HOME/wallpapers"
 QS_DIR="$HOME/.config/quickshell"
+INDEX="$QS_DIR/scripts/wallpaper_index.py"
 PYTHON="$HOME/.conda/envs/pywalfox/bin/python3"
 
 cat_name=""
-[ -f "$QS_DIR/wallpaper-category" ] && cat_name=$(tr -d '[:space:]' < "$QS_DIR/wallpaper-category")
+[ -f "$QS_DIR/wallpaper-category" ] && cat_name=$(cat "$QS_DIR/wallpaper-category")
 
-if [ -z "$cat_name" ] || [ "$cat_name" = "all" ]; then
-    mapfile -t files < <(ls "$WP_DIR" 2>/dev/null | grep -iE '\.(jpg|jpeg|png|webp|gif)$')
-else
-    mapfile -t files < <(python3 -c "
-import json, sys
-try:
-    tags = json.load(open(sys.argv[1]))
-except Exception:
-    sys.exit(0)
-for f, ts in tags.items():
-    if sys.argv[2] in ts:
-        print(f)
-" "$QS_DIR/wallpaper-tags.json" "$cat_name" 2>/dev/null)
-    # fall back to all if the category is empty
-    [ "${#files[@]}" -eq 0 ] && mapfile -t files < <(ls "$WP_DIR" 2>/dev/null | grep -iE '\.(jpg|jpeg|png|webp|gif)$')
+# Wallpapers in subfolders count too; a category is a tag, and every folder
+# is a tag of the wallpapers in it (see wallpaper_index.py).
+files=()
+if [ -n "$cat_name" ] && [ "$cat_name" != "all" ]; then
+    mapfile -t files < <(python3 "$INDEX" --tag "$cat_name" 2>/dev/null)
 fi
+# Fall back to all wallpapers if no category is pinned or it is empty
+[ "${#files[@]}" -eq 0 ] && mapfile -t files < <(python3 "$INDEX" --list 2>/dev/null)
 
 [ "${#files[@]}" -eq 0 ] && exit 1
 wallpaper="$WP_DIR/${files[RANDOM % ${#files[@]}]}"

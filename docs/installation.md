@@ -70,7 +70,7 @@ The `Pillow` package is also used by `extract-palette.py` for wallpaper color ex
 
 ## 4. Wallpapers
 
-Drop images into `~/wallpapers/`. They appear immediately in the settings wallpaper picker.
+Drop images (jpg, png, webp, gif) into `~/wallpapers/`. Subfolders work too, and each folder becomes a tag: `~/wallpapers/nature/forest/pine.jpg` shows up under the `nature` and `forest` categories in the wallpaper picker, in search, and for `Alt + R` when that category is pinned. New images appear the next time you open the picker or the settings overlay.
 
 ---
 

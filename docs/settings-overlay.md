@@ -165,6 +165,19 @@ Results are deduplicated by SSID and sorted - connected network first, then desc
 
 **Password prompt** - pressing Enter on a secured, unconnected network opens a modal overlay. Type the password (shown as `•` dots with a blinking cursor) and press Enter. Leaving the field empty and pressing Enter tries saved credentials. Escape cancels. `nmcli` stderr is shown in red if the connection fails.
 
+### Wallpaper Index
+
+`scripts/wallpaper_index.py` is the one place that lists wallpapers. It walks `~/wallpapers` recursively, following symlinks (with loop protection) and skipping hidden files and folders such as `.thumbs`. Each wallpaper is identified by its path relative to `~/wallpapers` (`nature/forest/pine.jpg`), so files at the top level keep their plain names. Its tags are the folders it sits in, lowercased (`nature`, `forest`), followed by the tags stored for it in `~/wallpapers/.tags`. Folder tags are derived on every run and never written to `.tags`, so moving a file to another folder retags it.
+
+Without arguments it prints `{"files": [...], "tags": {...}}`; `--list` prints one path per line and `--tag TAG` the paths carrying that tag. The users:
+
+- **Wallpaper picker** (`WallpaperPicker.qml`): on every open, `gen-thumbs.sh` runs first, then the index is read and one category is built per tag.
+- **Search** (`SettingsWindow.qml`, `listProc`): re-read each time the overlay opens; results are labelled with the relative path.
+- **Alt + R** (`random-wallpaper.sh`): uses `--tag` for the pinned category.
+- **Auto-tagging** (`auto-tag-wallpaper.py`): imports `list_wallpapers()` and `folder_tags()`. The folder names go into the prompt as context, and tags equal to a folder name are dropped before saving because they are already implied. The "X of Y tagged" count on the Wallpaper tags page counts wallpapers with stored tags.
+
+`gen-thumbs.sh` mirrors the folder tree under `~/wallpapers/.thumbs/`, only regenerating thumbnails older than their image, and deletes thumbnails (and empty folders) whose wallpaper is gone.
+
 ### main-items Persistence
 
 The order of items in the main menu is stored in `~/.config/quickshell/main-items` as a space-separated list. `Shift+Up`/`Shift+Down` reorders the in-memory array and immediately rewrites the file.

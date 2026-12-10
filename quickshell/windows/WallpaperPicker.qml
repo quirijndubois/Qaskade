@@ -26,7 +26,7 @@ Item {
     property string wpDir:     ""
     property string homeDir:   ""
 
-    // Thumbnail cache: ~/wallpapers/.thumbs/ — always generated before images are shown
+    // Thumbnail cache: ~/wallpapers/.thumbs/ (mirrors subfolders) — always generated before images are shown
     property bool   _hasThumbCache:    false
     property bool   _genThumbsRunning: false
     readonly property string thumbDir: _hasThumbCache ? wpDir + ".thumbs/" : ""
@@ -195,26 +195,18 @@ Item {
         }
     }
 
+    // Files (including subfolders, as paths relative to ~/wallpapers) and
+    // their tags (stored .tags plus one per folder), from wallpaper_index.py.
     Process {
         id: filesProc
         command: ["sh", "-c",
-            "ls -1 \"$HOME/wallpapers/\" 2>/dev/null | grep -iE '\\.(jpg|jpeg|png|webp|gif)$'"]
+            "python3 \"$HOME/.config/quickshell/scripts/wallpaper_index.py\" 2>/dev/null || echo '{}'"]
         stdout: StdioCollector {
             onStreamFinished: {
-                root._allFiles = this.text.trim().split('\n').filter(Boolean)
-                tagsProc.running = false
-                tagsProc.running = true
-            }
-        }
-    }
-
-    Process {
-        id: tagsProc
-        command: ["sh", "-c",
-            "cat \"$HOME/wallpapers/.tags\" 2>/dev/null || echo '{}'"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try { root._tags = JSON.parse(this.text.trim()) } catch(e) { root._tags = {} }
+                let idx = {}
+                try { idx = JSON.parse(this.text.trim()) } catch(e) {}
+                root._allFiles = Array.isArray(idx.files) ? idx.files : []
+                root._tags = idx.tags || {}
                 reloadMinCatProc.running = false
                 reloadMinCatProc.running = true
             }

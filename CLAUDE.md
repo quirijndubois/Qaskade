@@ -31,6 +31,7 @@ Because the code runs from `~/.config`, the QML and scripts reference `$HOME/.co
 - **The center notch is the only place panels appear.** Settings, the wallpaper picker, the OSD, notifications and the clipboard confirmation are modes of the center `Island` (`panel.centerMode` in `shell.qml`), not separate windows. `SettingsWindow` and `WallpaperPicker` are plain Items instantiated once and reparented into the host monitor's notch. New overlays should become another mode rather than a new window. The exceptions are the lock screen (it needs its own session-lock surface) and the idle countdown (`windows/IdleWarning.qml`), which sits in the middle of the screen so it gets noticed.
 - **`scripts/`** holds helpers that QML runs through `Process`:
   - `extract-palette.py` turns a wallpaper into `custom-palette` and then triggers `theme setCustom` over IPC.
+  - `wallpaper_index.py` is the only place that lists wallpapers: recursive, keyed by path relative to `~/wallpapers`, folder names as tags merged with `~/wallpapers/.tags`. Use it instead of `ls ~/wallpapers`.
   - `random-wallpaper.sh` sets a random wallpaper with awww.
   - `auto-tag-wallpaper.py` tags wallpapers through a local Ollama model.
   - `gen-thumbs.sh` maintains the wallpaper thumbnail cache.
