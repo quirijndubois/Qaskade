@@ -2,7 +2,6 @@
 WP_DIR="$HOME/wallpapers"
 QS_DIR="$HOME/.config/quickshell"
 INDEX="$QS_DIR/scripts/wallpaper_index.py"
-PYTHON="$HOME/.conda/envs/pywalfox/bin/python3"
 
 cat_name=""
 [ -f "$QS_DIR/wallpaper-category" ] && cat_name=$(cat "$QS_DIR/wallpaper-category")
@@ -23,7 +22,7 @@ transitions=(fade left right top bottom wipe wave grow center any outer)
 trans="${transitions[RANDOM % ${#transitions[@]}]}"
 awww img --transition-type "$trans" --transition-duration 0.5 --transition-fps 60 "$wallpaper" &
 
-colors=$("$PYTHON" "$QS_DIR/scripts/extract-palette.py" "$wallpaper") || exit 1
+colors=$(python3 "$QS_DIR/scripts/extract-palette.py" "$wallpaper") || exit 1
 
 printf '%s' "$colors" > "$QS_DIR/custom-palette"
 quickshell ipc -c default call theme setCustom

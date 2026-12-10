@@ -39,10 +39,9 @@ The setting is persisted to `~/.config/quickshell/vim-binds`.
 | Page | Access | Contents |
 |---|---|---|
 | Main | Default | Menu of all sections, fuzzy-searchable |
-| Settings | Main → Settings | **Appearance** - color palette, bar layout, wallpaper tags; **Displays** - per-monitor scale, enable/disable, arrangement; **Mouse** - pointer speed, natural scrolling, scroll speed; **Touchpad** (only when one is detected) - natural scrolling, scroll speed; **Windows** - tiling layout, blur; **Shell** - bar text size, Vim keys |
+| Settings | Main → Settings | **Appearance** - color palette, bar layout; **Displays** - per-monitor scale, enable/disable, arrangement; **Mouse** - pointer speed, natural scrolling, scroll speed; **Touchpad** (only when one is detected) - natural scrolling, scroll speed; **Windows** - tiling layout, blur; **Shell** - bar text size, Vim keys |
 | Color palette | Settings → Color palette | 17 built-in palettes plus the one extracted from your wallpaper |
 | Bar layout | Settings → Bar layout | Place each bar module left, center or right, or turn it off |
-| Wallpaper tags | Settings → Wallpaper tags | Category size, tag hints, Ollama models, retagging, thumbnails |
 | Arrangement | Settings → Arrangement & workspaces (only with more than one monitor) | Place monitors beside each other and assign workspaces to them |
 | Connections | Main → Connections | Links to **Wi-Fi** (with the connected network), **Bluetooth** (on/off and how many devices are connected) and **VPN** (the server in use) |
 | Wi-Fi | Connections → Wi-Fi | Networks, connected first, then by signal. Enter connects / disconnects (asks for a password on a new secured network), `R` rescans, `Del` forgets the selected network |
@@ -96,7 +95,7 @@ The VPN page reads the `ProtonVpn` singleton (see [Bar Modules → VPN](bar-modu
 
 The Developer pages read the `GitRepos`, `DockerStatus` and `ClaudeUsage` singletons that also back the bar modules (see [Bar Modules](bar-modules.html)). While a singleton's page (or the Developer page, which summarises all three) is open, the settings window sets its `pageOpen`, so it polls even when the bar module is turned off.
 
-The Git, Docker and Claude usage pages share one list view and `devItems`, which `devSection` switches between `GitRepos.shown`, `DockerStatus.composeStacks` plus loose containers, and `ClaudeUsage.limits`. The Settings page's Appearance rows are `nav` entries in `systemSettingItems` that open the palette, bar layout and wallpaper-tag pages.
+The Git, Docker and Claude usage pages share one list view and `devItems`, which `devSection` switches between `GitRepos.shown`, `DockerStatus.composeStacks` plus loose containers, and `ClaudeUsage.limits`. The Settings page's Appearance rows are `nav` entries in `systemSettingItems` that open the palette and bar layout pages.
 
 Everything on these pages is searchable. Pages that aren't in the main menu (Wi-Fi, Bluetooth, VPN, Git, Docker, Claude usage, Choose Git repositories) are listed in `searchOnlyPages`, and their results show where they live ("Developer › Git"). `pageRowIndex` adds the rows that aren't things of their own: the Bluetooth power, search and visibility toggles, Connect / Disconnect VPN, Sign in to / out of Proton VPN, Fetch Git remotes, Refresh Claude usage and each Claude limit; picking one opens its page with that row selected. Wi-Fi networks, Bluetooth devices, VPN countries and servers, Git repos and Docker stacks/containers are search results of their own: a VPN country (by name or two-letter code) connects to its fastest server, or opens its server list when you're already connected there; typing a server name with its `#` (`nl#67`, `is-nl#1`) loads that country's servers and lists the matching ones, which connect on Enter; a network or device connects, a repo opens Kitty in it, a stack or container opens the Docker page with that stack expanded. All three developer singletons refresh whenever the overlay opens, so search sees current data even with their bar modules off.
 
@@ -167,14 +166,13 @@ Results are deduplicated by SSID and sorted - connected network first, then desc
 
 ### Wallpaper Index
 
-`scripts/wallpaper_index.py` is the one place that lists wallpapers. It walks `~/wallpapers` recursively, following symlinks (with loop protection) and skipping hidden files and folders such as `.thumbs`. Each wallpaper is identified by its path relative to `~/wallpapers` (`nature/forest/pine.jpg`), so files at the top level keep their plain names. Its tags are the folders it sits in, lowercased (`nature`, `forest`), followed by the tags stored for it in `~/wallpapers/.tags`. Folder tags are derived on every run and never written to `.tags`, so moving a file to another folder retags it.
+`scripts/wallpaper_index.py` is the one place that lists wallpapers. It walks `~/wallpapers` recursively, following symlinks (with loop protection) and skipping hidden files and folders such as `.thumbs`. Each wallpaper is identified by its path relative to `~/wallpapers` (`nature/forest/pine.jpg`), so files at the top level keep their plain names. Its tags are the folders it sits in, lowercased (`nature`, `forest`). Tags are derived on every run and never stored, so moving a file to another folder retags it. Folders are the only source of tags; the picker builds one category per folder name.
 
 Without arguments it prints `{"files": [...], "tags": {...}}`; `--list` prints one path per line and `--tag TAG` the paths carrying that tag. The users:
 
 - **Wallpaper picker** (`WallpaperPicker.qml`): on every open, `gen-thumbs.sh` runs first, then the index is read and one category is built per tag.
 - **Search** (`SettingsWindow.qml`, `listProc`): re-read each time the overlay opens; results are labelled with the relative path.
 - **Alt + R** (`random-wallpaper.sh`): uses `--tag` for the pinned category.
-- **Auto-tagging** (`auto-tag-wallpaper.py`): imports `list_wallpapers()` and `folder_tags()`. The folder names go into the prompt as context, and tags equal to a folder name are dropped before saving because they are already implied. The "X of Y tagged" count on the Wallpaper tags page counts wallpapers with stored tags.
 
 `gen-thumbs.sh` mirrors the folder tree under `~/wallpapers/.thumbs/`, only regenerating thumbnails older than their image, and deletes thumbnails (and empty folders) whose wallpaper is gone.
 

@@ -3,10 +3,20 @@
 Outputs 11 hex colors on one line: base surface border text subtext blue green red yellow teal purple
 """
 
+import os
 import sys
 import random
 import colorsys
-from PIL import Image
+
+try:
+    from PIL import Image
+except ImportError:
+    # Pillow comes from the system (python-pillow). Older setups only had it in
+    # the pywalfox conda env, so fall back to that interpreter if it exists.
+    conda = os.path.expanduser("~/.conda/envs/pywalfox/bin/python3")
+    if os.access(conda, os.X_OK) and os.path.realpath(sys.executable) != os.path.realpath(conda):
+        os.execv(conda, [conda] + sys.argv)
+    sys.exit("extract-palette: Pillow is not installed (Arch: sudo pacman -S python-pillow)")
 
 
 def luminance(r, g, b):

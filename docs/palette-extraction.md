@@ -97,7 +97,7 @@ Saturation is rewarded (subtracted from score) to prefer vivid colors. The top 3
 2. Picks one randomly with `$RANDOM`
 3. Picks a random `awww` transition type from: `fade left right top bottom wipe wave grow center any outer`
 4. Launches `awww img ... "$wallpaper"` in the background
-5. Runs `extract-palette.py "$wallpaper"` using the conda pywalfox Python environment
+5. Runs `python3 extract-palette.py "$wallpaper"`. Pillow comes from the system (`python-pillow`); if it is missing, the script re-runs itself with the pywalfox conda Python when that exists
 6. Writes the output to `~/.config/quickshell/custom-palette`
 7. Calls `quickshell ipc -c default call theme setCustom` to trigger `Theme.loadCustomPalette()`
 

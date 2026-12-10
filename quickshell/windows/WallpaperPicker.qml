@@ -51,9 +51,6 @@ Item {
         saveCatProc.running = true
     }
 
-    // ── Tagging ───────────────────────────────────────────────────
-    property int    _minCatSize:  1
-
     readonly property string _currentFile: {
         const c = _cat()
         if (!c?.files.length) return ""
@@ -86,12 +83,11 @@ Item {
         applyProc.running = false
         applyProc.running = true
         if (homeDir) {
+            // Path passed as $1 so names with quotes or $ in them are safe
             paletteProc.command = ["sh", "-c",
-                "colors=$(\"" + homeDir + "/.conda/envs/pywalfox/bin/python3\"" +
-                " \"" + homeDir + "/.config/quickshell/scripts/extract-palette.py\"" +
-                " \"" + path + "\") && " +
-                "printf '%s' \"$colors\" > \"" + homeDir + "/.config/quickshell/custom-palette\" && " +
-                "quickshell ipc -c default call theme setCustom"]
+                "colors=$(python3 \"$HOME/.config/quickshell/scripts/extract-palette.py\" \"$1\") && " +
+                "printf '%s' \"$colors\" > \"$HOME/.config/quickshell/custom-palette\" && " +
+                "quickshell ipc -c default call theme setCustom", "--", path]
             paletteProc.running = false
             paletteProc.running = true
         }
@@ -159,8 +155,7 @@ Item {
         }
         const cats = [{ name: "all", files: _allFiles }]
         for (const tag of Object.keys(tagMap).sort())
-            if (tagMap[tag].length >= root._minCatSize)
-                cats.push({ name: tag, files: tagMap[tag] })
+            cats.push({ name: tag, files: tagMap[tag] })
         categories = cats
 
         if (preserveCatName !== undefined && preserveFile !== undefined) {
@@ -196,7 +191,7 @@ Item {
     }
 
     // Files (including subfolders, as paths relative to ~/wallpapers) and
-    // their tags (stored .tags plus one per folder), from wallpaper_index.py.
+    // their tags (one per folder they sit in), from wallpaper_index.py.
     Process {
         id: filesProc
         command: ["sh", "-c",
@@ -207,20 +202,6 @@ Item {
                 try { idx = JSON.parse(this.text.trim()) } catch(e) {}
                 root._allFiles = Array.isArray(idx.files) ? idx.files : []
                 root._tags = idx.tags || {}
-                reloadMinCatProc.running = false
-                reloadMinCatProc.running = true
-            }
-        }
-    }
-
-    // Re-reads min-cat-size on every open so settings changes take effect immediately.
-    Process {
-        id: reloadMinCatProc
-        command: ["sh", "-c", "cat \"$HOME/wallpapers/.min-cat-size\" 2>/dev/null || echo '1'"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const n = parseInt(this.text.trim())
-                if (!isNaN(n) && n >= 1) root._minCatSize = n
                 if (root._resumeCatName) {
                     root._buildCategories(root._resumeCatName, root._resumeFile)
                 } else {
@@ -257,18 +238,6 @@ Item {
         id: paletteProc
         stdout: StdioCollector {}
         stderr: StdioCollector {}
-    }
-
-    Process {
-        id: minCatProc
-        command: ["sh", "-c", "cat \"$HOME/wallpapers/.min-cat-size\" 2>/dev/null || echo '1'"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const n = parseInt(this.text.trim())
-                if (!isNaN(n) && n >= 1) root._minCatSize = n
-            }
-        }
     }
 
     // Runs gen-thumbs.sh before loading the file list so delegates
@@ -479,18 +448,6 @@ Item {
                                                 NumberAnimation { duration: 180 }
                                             }
                                         }
-
-                                        // Tagged indicator — only in the "all" category
-                                        Rectangle {
-                                            visible: row.modelData.name === "all"
-                                                && hList.n > 0
-                                                && !!(root._tags[hList.cat.files[thumb.ri]])
-                                            anchors { right: parent.right; bottom: parent.bottom; margins: 5 }
-                                            width: 6; height: 6; radius: 3
-                                            color: Theme.text
-                                            opacity: 0.8
-                                        }
-
                                     }
                                 }
                             }

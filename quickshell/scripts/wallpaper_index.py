@@ -3,17 +3,13 @@
 
 Wallpapers are identified by their path relative to ~/wallpapers
 ("nature/forest.jpg"). Every folder a wallpaper sits in becomes one of its
-tags ("nature"), merged with the tags stored in ~/wallpapers/.tags (written by
-auto-tag-wallpaper.py). Folder tags are derived on every run and never stored,
-so moving a file between folders retags it. Hidden files and folders (.thumbs,
-…) are skipped.
+tags ("nature"); the tags are derived on every run, so moving a file between
+folders retags it. Hidden files and folders (.thumbs, …) are skipped.
 
 Usage:
   wallpaper_index.py              JSON: {"files": [...], "tags": {file: [tag, ...]}}
   wallpaper_index.py --list       one relative path per line
   wallpaper_index.py --tag TAG    relative paths of wallpapers carrying TAG
-
-auto-tag-wallpaper.py imports list_wallpapers() and folder_tags() from here.
 """
 
 import json
@@ -21,7 +17,6 @@ import os
 import sys
 
 WP_DIR = os.path.expanduser("~/wallpapers")
-TAGS_FILE = os.path.join(WP_DIR, ".tags")
 EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 
 
@@ -47,23 +42,9 @@ def folder_tags(rel):
     return list(dict.fromkeys(p.strip().lower() for p in parts if p.strip()))
 
 
-def load_stored_tags():
-    try:
-        with open(TAGS_FILE) as f:
-            tags = json.load(f)
-        return tags if isinstance(tags, dict) else {}
-    except Exception:
-        return {}
-
-
 def index():
     files = list_wallpapers()
-    stored = load_stored_tags()
-    tags = {}
-    for f in files:
-        merged = list(dict.fromkeys(folder_tags(f) + list(stored.get(f, []))))
-        if merged:
-            tags[f] = merged
+    tags = {f: folder_tags(f) for f in files if folder_tags(f)}
     return {"files": files, "tags": tags}
 
 

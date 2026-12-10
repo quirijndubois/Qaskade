@@ -240,20 +240,6 @@ Item {
     property bool vimSearchMode: false
     property bool immediateSearch: false
     property var wallpaperTags: {}
-    property string wpTagHints:      ""
-    property int    wpMinCat:        1
-    property bool   wpTagging:       false
-    property bool   wpHintsEditMode: false
-    property string wpHintsInput:    ""
-    property int    wpTagged:        0
-    property int    wpTotal:         0
-    property bool   wpGenThumb:      false
-    property bool   wpOllamaOk:      false
-    property var    wpOllamaModels:  []
-    property string wpVisionModel:   "moondream"
-    property int    wpVisionModelIdx: 0
-    property string wpTextModel:     "qwen2.5-coder:7b"
-    property int    wpTextModelIdx:  0
 
 
     property var systemSettingItems: {
@@ -263,7 +249,6 @@ Item {
         const palette = root.paletteOptions.find(p => p.id === Theme.name)
         items.push({ type: "nav", id: "palette", label: "Color palette", sub: palette ? palette.label : "Custom", page: "palette" })
         items.push({ type: "nav", id: "bar", label: "Bar layout", page: "bar" })
-        items.push({ type: "nav", id: "wallpapers", label: "Wallpaper tags", page: "wallpapers" })
         items.push({ type: "section", label: "Displays" })
         for (const m of root.systemMonitors) {
             const mode = m.enabled
@@ -322,8 +307,6 @@ Item {
         if (page !== "wifi") { root.wifiPasswordMode = false; root.wifiPasswordInput = ""; root.wifiPendingNetwork = null; root.wifiError = "" }
         if (page === "layout") layoutQueryProc.running = true
         if (page === "clipboard") { clipDaemonProc.running = true; clipListProc.running = true }
-        if (page === "wallpapers") { loadWpConfigProc.running = false; loadWpConfigProc.running = true }
-        if (page !== "wallpapers") { root.wpHintsEditMode = false; root.wpHintsInput = "" }
         if (page === "monitor_layout") {
             root.selectedMonitorIdx = 0
             wsRulesProc.running = false
@@ -1003,7 +986,7 @@ Item {
 
     // ── Discovery processes ────────────────────────────────────
     // Wallpapers for search: paths relative to ~/wallpapers (subfolders
-    // included) and their tags (stored .tags plus one per folder).
+    // included) and their tags (one per folder they sit in).
     Process {
         id: listProc
         command: ["sh", "-c",
@@ -1445,110 +1428,6 @@ Item {
 
     Process { id: saveItemsProc }
     Process { id: clipProc; stdout: StdioCollector {} }
-
-    Process {
-        id: loadWpConfigProc
-        command: ["sh", "-c",
-            "printf '%s' \"$(cat \"$HOME/wallpapers/.tag-hints\" 2>/dev/null)\"; echo '---'; " +
-            "cat \"$HOME/wallpapers/.min-cat-size\" 2>/dev/null || echo '1'; echo '---'; " +
-            // Total wallpapers (subfolders included), then how many have stored (auto) tags
-            "python3 -c \"import sys; sys.path.insert(0, sys.argv[1]); import wallpaper_index as w; " +
-            "f = w.list_wallpapers(); s = w.load_stored_tags(); print(len(f)); print('---'); print(sum(1 for x in f if s.get(x)))\" " +
-            "\"$HOME/.config/quickshell/scripts\" 2>/dev/null || printf '0\\n---\\n0\\n'; echo '---'; " +
-            "cat \"$HOME/wallpapers/.vision-model\" 2>/dev/null || echo 'moondream'; echo '---'; " +
-            "cat \"$HOME/wallpapers/.text-model\" 2>/dev/null || echo 'qwen2.5-coder:7b'"
-        ]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const parts = this.text.split("---")
-                root.wpTagHints = (parts[0] || "").trim()
-                const n = parseInt((parts[1] || "1").trim())
-                root.wpMinCat = isNaN(n) ? 1 : Math.max(1, n)
-                const total = parseInt((parts[2] || "0").trim())
-                root.wpTotal = isNaN(total) ? 0 : total
-                const tagged = parseInt((parts[3] || "0").trim())
-                root.wpTagged = isNaN(tagged) ? 0 : tagged
-                root.wpVisionModel = (parts[4] || "moondream").trim()
-                root.wpTextModel   = (parts[5] || "qwen2.5-coder:7b").trim()
-                ollamaCheckProc.running = false
-                ollamaCheckProc.running = true
-            }
-        }
-    }
-
-    Process {
-        id: saveWpHintsProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-    }
-
-    Process {
-        id: saveWpMinCatProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-    }
-
-    Process {
-        id: wpAutoTagProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onRunningChanged: {
-            root.wpTagging = running
-            if (!running) {
-                loadWpConfigProc.running = false
-                loadWpConfigProc.running = true
-            }
-        }
-    }
-
-    Process {
-        id: wpGenThumbProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onRunningChanged: { root.wpGenThumb = running }
-    }
-
-    Process {
-        id: ollamaCheckProc
-        command: ["sh", "-c", "curl -sf http://localhost:11434/api/tags 2>/dev/null || echo 'ERR'"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const txt = this.text.trim()
-                if (txt === "ERR") {
-                    root.wpOllamaOk = false
-                    root.wpOllamaModels = []
-                    return
-                }
-                try {
-                    const data = JSON.parse(txt)
-                    const names = data.models.map(m => m.name)
-                    root.wpOllamaModels = names
-                    root.wpOllamaOk = names.length > 0
-                    const vi = names.indexOf(root.wpVisionModel)
-                    root.wpVisionModelIdx = vi >= 0 ? vi : 0
-                    if (vi < 0 && names.length) root.wpVisionModel = names[0]
-                    const ti = names.indexOf(root.wpTextModel)
-                    root.wpTextModelIdx = ti >= 0 ? ti : 0
-                    if (ti < 0 && names.length) root.wpTextModel = names[0]
-                } catch(e) {
-                    root.wpOllamaOk = false
-                    root.wpOllamaModels = []
-                }
-            }
-        }
-    }
-
-    Process {
-        id: saveVisionModelProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-    }
-
-    Process {
-        id: saveTextModelProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-    }
 
     signal clipboardCopyTriggered()
 
@@ -2012,9 +1891,8 @@ Item {
     function extractWallpaperPalette() {
         if (root.wallpaperFiles.length === 0 || root.extractingPalette) return
         const file = root.wallpaperFiles[root.selectedIndex]
-        const python = root.homeDir + "/.conda/envs/pywalfox/bin/python3"
         const script = root.homeDir + "/.config/quickshell/scripts/extract-palette.py"
-        extractPaletteProc.command = [python, script, root.wallpapersDir + file]
+        extractPaletteProc.command = ["python3", script, root.wallpapersDir + file]
         root.extractingPalette = true
         extractPaletteProc.running = false
         extractPaletteProc.running = true
@@ -2061,71 +1939,6 @@ Item {
         const idx = positions.indexOf(current)
         Theme[id] = positions[(idx + 1) % positions.length]
     }
-
-    function startWpAutoTag() {
-        if (root.wpTagging || !root.homeDir || !root.wpOllamaOk) return
-        wpAutoTagProc.command = ["python3",
-            root.homeDir + "/.config/quickshell/scripts/auto-tag-wallpaper.py",
-            "--min-cat", String(root.wpMinCat),
-            "--vision-model", root.wpVisionModel,
-            "--text-model", root.wpTextModel,
-            "--retag"]
-        wpAutoTagProc.running = false
-        wpAutoTagProc.running = true
-    }
-
-    function setWpVisionModel(dir) {
-        const n = root.wpOllamaModels.length
-        if (!n) return
-        const i = ((root.wpVisionModelIdx + dir) % n + n) % n
-        root.wpVisionModelIdx = i
-        root.wpVisionModel = root.wpOllamaModels[i]
-        const safe = root.wpVisionModel.replace(/'/g, "'\\''")
-        saveVisionModelProc.command = ["sh", "-c",
-            "printf '%s' '" + safe + "' > \"$HOME/wallpapers/.vision-model\""]
-        saveVisionModelProc.running = false
-        saveVisionModelProc.running = true
-    }
-
-    function setWpTextModel(dir) {
-        const n = root.wpOllamaModels.length
-        if (!n) return
-        const i = ((root.wpTextModelIdx + dir) % n + n) % n
-        root.wpTextModelIdx = i
-        root.wpTextModel = root.wpOllamaModels[i]
-        const safe = root.wpTextModel.replace(/'/g, "'\\''")
-        saveTextModelProc.command = ["sh", "-c",
-            "printf '%s' '" + safe + "' > \"$HOME/wallpapers/.text-model\""]
-        saveTextModelProc.running = false
-        saveTextModelProc.running = true
-    }
-
-    function startWpGenThumbs() {
-        if (root.wpGenThumb || !root.homeDir) return
-        wpGenThumbProc.command = ["sh",
-            root.homeDir + "/.config/quickshell/scripts/gen-thumbs.sh"]
-        wpGenThumbProc.running = false
-        wpGenThumbProc.running = true
-    }
-
-    function saveWpHints(hints) {
-        root.wpTagHints = hints.trim()
-        const safe = hints.replace(/'/g, "'\\''")
-        saveWpHintsProc.command = ["sh", "-c",
-            "printf '%s' '" + safe + "' > \"$HOME/wallpapers/.tag-hints\""]
-        saveWpHintsProc.running = false
-        saveWpHintsProc.running = true
-    }
-
-    function setWpMinCat(n) {
-        n = Math.max(1, n)
-        root.wpMinCat = n
-        saveWpMinCatProc.command = ["sh", "-c",
-            "printf '%d' " + n + " > \"$HOME/wallpapers/.min-cat-size\""]
-        saveWpMinCatProc.running = false
-        saveWpMinCatProc.running = true
-    }
-
 
     Connections {
         target: awwwProc
@@ -2179,12 +1992,11 @@ Item {
             case "palette":       return listHeight(paletteList)
             case "bar":           return listHeight(barListView)
             case "git_repos":     return listHeight(gitRepoList)
-            case "wallpapers":    return wpTagsColumn.y + wpTagsColumn.implicitHeight + 8
             default:              return root.maxHeight
             }
         }
 
-        readonly property var level2Pages: ["palette", "bar", "layout", "monitor_layout", "wallpapers",
+        readonly property var level2Pages: ["palette", "bar", "layout", "monitor_layout",
                                             "wifi", "bluetooth", "vpn", "git", "docker", "claude"]
         readonly property var level3Pages: ["bt_device", "vpn_country", "git_repos"]
         property real subOffset: level2Pages.indexOf(root.page) >= 0 || level3Pages.indexOf(root.page) >= 0 ? 1.0 : 0.0
@@ -2240,23 +2052,6 @@ Item {
                         vpnPasteProc.running = true
                     else if (event.text.length > 0 && event.text.charCodeAt(0) >= 32)
                         root.vpnInput += event.text
-                }
-                event.accepted = true
-                return
-            }
-
-            // Wallpaper tag-hints edit mode
-            if (root.wpHintsEditMode) {
-                if (event.key === Qt.Key_Escape) {
-                    root.wpHintsEditMode = false
-                    root.wpHintsInput = ""
-                } else if (event.key === Qt.Key_Backspace) {
-                    root.wpHintsInput = root.wpHintsInput.slice(0, -1)
-                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                    root.saveWpHints(root.wpHintsInput)
-                    root.wpHintsEditMode = false
-                } else if (event.text.length > 0) {
-                    root.wpHintsInput += event.text
                 }
                 event.accepted = true
                 return
@@ -2383,7 +2178,6 @@ Item {
                              : root.page === "clipboard"      ? Math.max(0, root.clipboardItems.length - 1)
                              : root.page === "notifications"  ? Math.max(0, notifListView.count - 1)
                              : root.page === "system"         ? Math.max(0, root.systemSettingItems.length - 1)
-                             : root.page === "wallpapers"     ? 5
                              : root.page === "power"          ? root.powerItems.length - 1
                              : root.page === "emoji"          ? Math.max(0, root.emojiList.length - 1)
                              : 0
@@ -2448,13 +2242,6 @@ Item {
                     if (root.page === "monitor_layout") {
                         const mon = root.systemMonitors[root.selectedMonitorIdx]
                         if (mon) root.placeMonitor(mon, key === Qt.Key_Left ? "left" : "right")
-                        event.accepted = true
-                        return
-                    } else if (root.page === "wallpapers") {
-                        const dir = key === Qt.Key_Right ? 1 : -1
-                        if (root.selectedIndex === 0) root.setWpMinCat(root.wpMinCat + dir)
-                        else if (root.selectedIndex === 2) root.setWpVisionModel(dir)
-                        else if (root.selectedIndex === 3) root.setWpTextModel(dir)
                         event.accepted = true
                         return
                     } else if (root.page === "system"
@@ -2624,15 +2411,6 @@ Item {
                 root.vpnActivateServerItem(root.vpnServerItems[root.selectedIndex])
             } else if (root.page === "bt_device") {
                 root.btActivateDetailItem(root.btDetailItems[root.selectedIndex])
-            } else if (root.page === "wallpapers") {
-                if (root.selectedIndex === 1) {
-                    root.wpHintsInput = root.wpTagHints
-                    root.wpHintsEditMode = true
-                } else if (root.selectedIndex === 4 && !root.wpTagging) {
-                    root.startWpAutoTag()
-                } else if (root.selectedIndex === 5 && !root.wpGenThumb) {
-                    root.startWpGenThumbs()
-                }
             } else if (root.page === "layout") {
                 const l = root.layoutOptions[root.selectedIndex]
                 if (l) root.applyLayout(l.id)
@@ -4215,93 +3993,6 @@ Item {
                                     Theme[barRow.modelData.id] = parent.options[Math.min(3, Math.floor(mouse.x / width * 4))]
                                 }
                             }
-                        }
-                    }
-                }
-            }
-
-            // ── Wallpaper Tags ────────────────────────────────────
-            Item {
-                anchors.fill: parent
-                visible: root.activeSubPage === "wallpapers"
-
-                PageHeader {
-                    id: wpTagsHeader
-                    title: "Wallpaper tags"
-                    detail: root.wpTagged + " of " + root.wpTotal + " tagged"
-                    onBackClicked: keyNav.goBack()
-                }
-
-                Column {
-                    id: wpTagsColumn
-                    anchors { left: parent.left; right: parent.right; top: wpTagsHeader.bottom; topMargin: 8 }
-
-                    ListRow {
-                        selected: root.selectedIndex === 0
-                        label: "Minimum category size"
-                        sublabel: "Tags with fewer wallpapers are hidden in the picker"
-                        onClicked: root.selectedIndex = 0
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "‹  " + root.wpMinCat + "  ›"
-                            color: Theme.subtext
-                        }
-                    }
-
-                    ListRow {
-                        selected: root.selectedIndex === 1
-                        label: "Tag hints"
-                        sublabel: root.wpHintsEditMode ? root.wpHintsInput + "▏"
-                                : root.wpTagHints !== "" ? root.wpTagHints : "None · Enter to edit"
-                        onClicked: { root.selectedIndex = 1; keyNav.activateItem() }
-                    }
-
-                    ListRow {
-                        selected: root.selectedIndex === 2
-                        label: "Vision model"
-                        onClicked: root.selectedIndex = 2
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.wpOllamaOk ? "‹  " + root.wpVisionModel + "  ›" : "Unavailable"
-                            color: root.wpOllamaOk ? Theme.subtext : Theme.red
-                            font.pixelSize: Theme.textSm
-                        }
-                    }
-
-                    ListRow {
-                        selected: root.selectedIndex === 3
-                        label: "Text model"
-                        onClicked: root.selectedIndex = 3
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.wpOllamaOk ? "‹  " + root.wpTextModel + "  ›" : "Unavailable"
-                            color: root.wpOllamaOk ? Theme.subtext : Theme.red
-                            font.pixelSize: Theme.textSm
-                        }
-                    }
-
-                    ListRow {
-                        selected: root.selectedIndex === 4
-                        label: "Retag all wallpapers"
-                        sublabel: root.wpOllamaOk ? "Uses the local Ollama models above" : "Ollama is not running"
-                        onClicked: { root.selectedIndex = 4; keyNav.activateItem() }
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.wpTagging ? "Tagging…" : "Start"
-                            color: root.wpTagging ? Theme.accent : Theme.subtext
-                            font.pixelSize: Theme.textSm
-                        }
-                    }
-
-                    ListRow {
-                        selected: root.selectedIndex === 5
-                        label: "Generate thumbnails"
-                        onClicked: { root.selectedIndex = 5; keyNav.activateItem() }
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.wpGenThumb ? "Generating…" : "Start"
-                            color: root.wpGenThumb ? Theme.accent : Theme.subtext
-                            font.pixelSize: Theme.textSm
                         }
                     }
                 }

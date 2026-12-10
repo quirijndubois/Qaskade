@@ -57,6 +57,7 @@ fi
 # Each entry: kind|probe|arch-package|level|what it is for
 #   kind   cmd  = executable on PATH
 #          font = fontconfig family (substring match)
+#          py   = python3 module
 #          path = file or directory (globs allowed; space-separated
 #                 alternatives, any of them counts)
 #   level  req  = the shell is broken without it
@@ -67,6 +68,7 @@ DEPS=(
   "cmd|qs|quickshell|req|the shell itself"
   "cmd|kitty|kitty|req|terminal"
   "cmd|python3|python|req|app launcher, theme sync scripts"
+  "py|PIL|python-pillow|req|palette from wallpaper (picker, Alt+R)"
   "cmd|awww|awww|req|wallpapers"
   "cmd|awww-daemon|awww|req|wallpapers"
   "cmd|hypridle|hypridle|req|idle lock / suspend"
@@ -104,6 +106,7 @@ have() {
     font)
       [ -n "$FONT_LIST" ] || FONT_LIST=$(fc-list : family 2>/dev/null)
       printf '%s\n' "$FONT_LIST" | grep -qiF -- "$2" ;;
+    py)   python3 -c "import $2" 2>/dev/null ;;
     path) # space-separated alternatives; any match counts
       local g
       for g in $2; do compgen -G "$g" >/dev/null && return 0; done
@@ -137,12 +140,9 @@ check_deps() {
     fi
   done
 
-  # Wallpaper palette extraction and Firefox sync run from a conda env
-  if [ -x "$HOME/.conda/envs/pywalfox/bin/python3" ] &&
-     "$HOME/.conda/envs/pywalfox/bin/python3" -c 'import PIL' 2>/dev/null; then
-    :
-  else
-    warn "pywalfox conda env with Pillow ${D}(optional) — palette from wallpaper, Firefox sync; see docs/installation.md${N}"
+  # Firefox color sync runs pywalfox from a conda env
+  if [ ! -x "$HOME/.conda/envs/pywalfox/bin/pywalfox" ]; then
+    warn "pywalfox conda env ${D}(optional) — Firefox color sync; see docs/installation.md${N}"
   fi
 
   # Another notification daemon would steal org.freedesktop.Notifications

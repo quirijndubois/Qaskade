@@ -17,7 +17,7 @@ title: Install Script
 ./install.sh
 ```
 
-1. Checks dependencies: programs, fonts, icon and cursor themes, and the optional pywalfox conda environment. Missing required packages are marked `✗`, optional ones `!`. It also warns when another notification daemon (dunst, mako, swaync) is installed.
+1. Checks dependencies: programs, Python modules (Pillow), fonts, icon and cursor themes, and the optional pywalfox conda environment for Firefox sync. Missing required packages are marked `✗`, optional ones `!`. It also warns when another notification daemon (dunst, mako, swaync) is installed.
 2. On Arch, offers to install the missing packages (repo packages through `pacman`, the rest through `paru` or `yay`).
 3. Copies `hypr/`, `kitty/`, and `quickshell/` into `~/.config/hypr/`, `~/.config/kitty/`, and `~/.config/quickshell/`. Prints which files changed.
 4. Applies first-run defaults (see below).
@@ -75,7 +75,7 @@ If anything under `hypr/` changed and Hyprland is running (`$HYPRLAND_INSTANCE_S
 
 ### Dependency Check
 
-The `DEPS` array lists every dependency as `kind|probe|arch-package|level|purpose`. `kind` is `cmd` (an executable on `PATH`), `font` (a substring of a `fc-list : family` entry) or `path` (a file or glob). `level` is `req` or `opt`. Missing packages are collected once each. With `--install`, or after a yes at the prompt, each one goes to `pacman -S --needed` if `pacman -Si` finds it, and to `paru`/`yay` otherwise. After installing, the font cache is refreshed and the check runs again so the final summary is accurate.
+The `DEPS` array lists every dependency as `kind|probe|arch-package|level|purpose`. `kind` is `cmd` (an executable on `PATH`), `py` (a module `python3` can import), `font` (a substring of a `fc-list : family` entry) or `path` (a file or glob). `level` is `req` or `opt`. Missing packages are collected once each. With `--install`, or after a yes at the prompt, each one goes to `pacman -S --needed` if `pacman -Si` finds it, and to `paru`/`yay` otherwise. After installing, the font cache is refreshed and the check runs again so the final summary is accurate.
 
 ### First-Run Defaults
 

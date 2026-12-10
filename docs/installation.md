@@ -16,7 +16,7 @@ The quickest way is to let the install script do it: `./install.sh --install` (s
 sudo pacman -S hyprland quickshell kitty awww hypridle hyprshot hyprpicker wl-clipboard cliphist \
   networkmanager wireplumber playerctl brightnessctl bluez-utils kconfig rsync python \
   ttf-nerd-fonts-symbols-mono ttf-jetbrains-mono-nerd adwaita-cursors papirus-icon-theme \
-  plasma-integration breeze hyprpolkitagent
+  plasma-integration breeze hyprpolkitagent python-pillow
 ```
 
 > **Do not install dunst.** Quickshell registers itself as the `org.freedesktop.Notifications` D-Bus service. If dunst is running it will claim that name first and Quickshell won't receive any notifications. Mask it:
@@ -58,13 +58,13 @@ Install [pywalfox](https://github.com/Frewacom/pywalfox) for live palette update
 
 ```bash
 conda create -n pywalfox python=3.11 -y
-conda run -n pywalfox pip install pywalfox Pillow
+conda run -n pywalfox pip install pywalfox
 conda run -n pywalfox pywalfox install
 ```
 
 Then install the [Firefox extension](https://addons.mozilla.org/firefox/addon/pywalfox/) and restart Firefox. Palette changes in the settings overlay will update Firefox automatically from that point on.
 
-The `Pillow` package is also used by `extract-palette.py` for wallpaper color extraction - both use the same conda environment.
+Wallpaper color extraction (picker, `Alt + R`) doesn't need this environment; it uses the system Python with `python-pillow`, which `./install.sh` checks for.
 
 ---
 

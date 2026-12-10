@@ -19,7 +19,7 @@ title: Features
 - **Connections page** - Wi-Fi networks, Bluetooth devices and Proton VPN (sign-in, connect by country), each on its own sub-page
 - **Developer page** - sub-pages for the Git status of your repos under `~/dev`, Docker compose stacks with start/stop, and your Claude usage limits
 - **Monitor arrangement page** - place monitors beside each other and assign workspaces to specific monitors
-- **Settings page** - sections for appearance (color palette, bar layout, wallpaper tags), displays (scale, enable/disable, arrangement), mouse and touchpad (pointer speed, natural scrolling, scroll speed), windows (tiling layout, blur), and the shell (bar text size, Vim keys)
+- **Settings page** - sections for appearance (color palette, bar layout), displays (scale, enable/disable, arrangement), mouse and touchpad (pointer speed, natural scrolling, scroll speed), windows (tiling layout, blur), and the shell (bar text size, Vim keys)
 - **Notification history** - view recent notifications, manually dismiss, or clear all
 - **Filesystem browser** - navigate directories and open files with `xdg-open`
 - **Math evaluator** - type expressions like `5 * (3 + 2)`, `2^16`, `(100 - 32) / 1.8` and get instant results
