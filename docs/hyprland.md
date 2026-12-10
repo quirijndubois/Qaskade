@@ -31,10 +31,12 @@ Closing the lid while an external monitor is connected turns the laptop panel of
 Three variables at the top control which apps keybinds launch:
 
 ```lua
-local terminal    = "kitty"
-local fileManager = "kitty -e yazi"
+local terminal    = 'kitty --directory "$HOME"'
+local fileManager = 'kitty --directory "$HOME" -e yazi'
 local browser     = "firefox"
 ```
+
+Apps inherit Hyprland's working directory, which is wherever Hyprland was started from (for example the repo, if you start it from the shell you ran `install.sh` in). So the terminals pass `--directory "$HOME"`, and `autostart.lua` starts Quickshell with `cd "$HOME"`, which covers everything it launches (app launcher, tray).
 
 ### Autostart
 
@@ -44,6 +46,7 @@ Programs started on login:
 |---|---|
 | `kitty` | Terminal with hyfetch on launch |
 | `quickshell` | The Qaskade shell itself |
+| polkit agent | Password prompts for mounting drives etc.; the first of hyprpolkitagent, polkit-kde or polkit-gnome that is installed |
 | `solaar --window=hide` | Logitech peripheral manager (hidden) |
 | `librepods --hide` | AirPods manager (hidden); the bar reads per-pod battery from it |
 | `hypridle` | Idle/sleep management |

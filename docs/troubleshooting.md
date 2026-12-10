@@ -19,6 +19,12 @@ title: Troubleshooting
 
 **Solution:** Install `plasma-integration`, `breeze` and `kconfig` (`./install.sh --install` does this), then log out and back in so Hyprland sets `QT_QPA_PLATFORMTHEME=kde`. Check with `hyprctl getenv QT_QPA_PLATFORMTHEME` or `echo $QT_QPA_PLATFORMTHEME` in a Kitty window. If it says `qt6ct`, the KDE plugin wasn't found and apps only pick up the palette when they start.
 
+### "Not Authorized" When Opening a Drive
+
+**Problem:** The file manager lists drives, but clicking one says you're not authorized.
+
+**Solution:** Mounting an internal drive needs your password, and polkit asks for it through an authentication agent. Install `hyprpolkitagent` (`./install.sh --install` does this) and log in again. `autostart.lua` starts the first agent it finds (hyprpolkitagent, polkit-kde or polkit-gnome). Without one, polkit refuses right away instead of prompting.
+
 ### Missing Icons or Boxes Instead of Glyphs
 
 **Problem:** The bar shows empty boxes, or the app launcher and tray have no icons.

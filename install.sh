@@ -57,7 +57,8 @@ fi
 # Each entry: kind|probe|arch-package|level|what it is for
 #   kind   cmd  = executable on PATH
 #          font = fontconfig family (substring match)
-#          path = file or directory (globs allowed)
+#          path = file or directory (globs allowed; space-separated
+#                 alternatives, any of them counts)
 #   level  req  = the shell is broken without it
 #          opt  = a feature degrades or is missing without it
 
@@ -82,6 +83,7 @@ DEPS=(
   "font|JetBrains|ttf-jetbrains-mono-nerd|req|monospace text"
   "path|/usr/share/icons/Adwaita/cursors|adwaita-cursors|req|cursor theme (no theme = invisible/flickering cursor)"
   "path|/usr/share/icons/Papirus|papirus-icon-theme|req|app and tray icons"
+  "path|/usr/lib/hyprpolkitagent/hyprpolkitagent /usr/lib/polkit-kde-authentication-agent-1 /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1|hyprpolkitagent|req|password prompts (mounting drives in a file manager)"
   "cmd|kwriteconfig6|kconfig|req|Qt/KDE app colors (Dolphin, …)"
   "path|/usr/lib/qt6/plugins/platformthemes/KDEPlasmaPlatformTheme6.so|plasma-integration|req|Qt/KDE apps follow the palette live"
   "path|/usr/lib/qt6/plugins/styles/breeze6.so|breeze|req|Qt widget style that follows the palette"
@@ -102,7 +104,10 @@ have() {
     font)
       [ -n "$FONT_LIST" ] || FONT_LIST=$(fc-list : family 2>/dev/null)
       printf '%s\n' "$FONT_LIST" | grep -qiF -- "$2" ;;
-    path) compgen -G "$2" >/dev/null ;;
+    path) # space-separated alternatives; any match counts
+      local g
+      for g in $2; do compgen -G "$g" >/dev/null && return 0; done
+      return 1 ;;
   esac
 }
 

@@ -16,7 +16,7 @@ The quickest way is to let the install script do it: `./install.sh --install` (s
 sudo pacman -S hyprland quickshell kitty awww hypridle hyprshot hyprpicker wl-clipboard cliphist \
   networkmanager wireplumber playerctl brightnessctl bluez-utils kconfig rsync python \
   ttf-nerd-fonts-symbols-mono ttf-jetbrains-mono-nerd adwaita-cursors papirus-icon-theme \
-  plasma-integration breeze
+  plasma-integration breeze hyprpolkitagent
 ```
 
 > **Do not install dunst.** Quickshell registers itself as the `org.freedesktop.Notifications` D-Bus service. If dunst is running it will claim that name first and Quickshell won't receive any notifications. Mask it:

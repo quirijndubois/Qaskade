@@ -15,6 +15,7 @@ title: Requirements
 - `adwaita-cursors` - cursor theme
 - `papirus-icon-theme` - app launcher and tray icons
 - `plasma-integration`, `breeze` and `kconfig` - Qt/KDE apps (Dolphin, …) follow the palette live
+- `hyprpolkitagent` (or another polkit agent) - password prompts, e.g. for mounting drives in a file manager
 - rsync - used by `install.sh`
 
 `./install.sh` checks all of these and can install missing ones on Arch (`./install.sh --install`).
