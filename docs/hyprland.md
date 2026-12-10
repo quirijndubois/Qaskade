@@ -168,9 +168,14 @@ The settings overlay doesn't save a panel that is off only because of the lid as
 
 | Variable | Value | Purpose |
 |---|---|---|
+| `XCURSOR_THEME` | Adwaita | Cursor theme (from `adwaita-cursors`) |
 | `XCURSOR_SIZE` | 24 | X11 cursor size |
 | `HYPRCURSOR_SIZE` | 24 | Hyprland cursor size |
-| `QT_QPA_PLATFORMTHEME` | qt6ct | Qt6 theming via qt6ct |
+| `QT_QPA_PLATFORMTHEME` | kde (qt6ct if `plasma-integration` is missing) | Qt theming; see [Theme Engine](theme-engine.html) |
+
+### Cursor
+
+`input.lua` sets `cursor.no_hardware_cursors = 1`, so Hyprland draws the pointer in software. With hardware cursors, some GPUs and drivers (NVIDIA, virtual machines, some AMD and Intel setups) only show the pointer while it moves, and it disappears as soon as it stops. On a machine where hardware cursors work, add `hl.config({ cursor = { no_hardware_cursors = 2 } })` to `user-settings.lua` to switch back to Hyprland's automatic choice.
 
 ---
 

@@ -2,7 +2,7 @@
 hl.on("hyprland.start", function()
 	-- Apps started through D-Bus/systemd (Dolphin, portals, …) don't inherit
 	-- Hyprland's env; push the theming variables to them as well.
-	hl.exec_cmd("dbus-update-activation-environment --systemd QT_QPA_PLATFORMTHEME WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
+	hl.exec_cmd("dbus-update-activation-environment --systemd QT_QPA_PLATFORMTHEME XCURSOR_THEME XCURSOR_SIZE WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
 	hl.exec_cmd('kitty -e zsh -c "sleep 1 && hyfetch; exec zsh"')
 	-- hl.exec_cmd("waybar")
 	hl.exec_cmd("quickshell")

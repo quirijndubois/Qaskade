@@ -266,8 +266,14 @@ def sync_qt6ct(p, dark):
     apps at least open with the right colors and the same Breeze style.
     """
     conf = CONFIG / "qt6ct" / "qt6ct.conf"
-    if not conf.exists():
+    # Create the config on a fresh install when qt6ct is installed: Hyprland's
+    # env.lua falls back to QT_QPA_PLATFORMTHEME=qt6ct without plasma-integration.
+    qt6ct_installed = any(Path(d, "libqt6ct.so").exists() for d in (
+        "/usr/lib/qt6/plugins/platformthemes", "/usr/lib64/qt6/plugins/platformthemes",
+        "/usr/lib/x86_64-linux-gnu/qt6/plugins/platformthemes"))
+    if not conf.exists() and not qt6ct_installed:
         return
+    conf.parent.mkdir(parents=True, exist_ok=True)
 
     def q(hex_):
         return "#ff" + hex_.lstrip("#").lower()

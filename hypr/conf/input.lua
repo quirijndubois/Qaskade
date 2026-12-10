@@ -19,6 +19,16 @@ hl.config({
 		allow_workspace_cycles = true,
 	},
 
+	-- Software cursor. With hardware cursors some GPUs/drivers (NVIDIA, VMs,
+	-- some AMD/Intel setups) only show the pointer while it moves and it
+	-- vanishes as soon as it stops. To try hardware cursors on a machine where
+	-- they work, put this in user-settings.lua:
+	--   hl.config({ cursor = { no_hardware_cursors = 2 } })
+	cursor = {
+		no_hardware_cursors = 1,
+		inactive_timeout = 0,
+	},
+
 	xwayland = {
 		force_zero_scaling = true,
 	},

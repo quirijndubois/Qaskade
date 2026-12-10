@@ -32,12 +32,12 @@ Every palette change automatically updates:
 | **Hyprland borders** | `hyprctl eval` | Live |
 | **GTK 3** | Generated theme `Qaskade-A` / `Qaskade-B` built on adw-gtk3 | Live - each sync switches to the other name, which makes GTK 3 reload |
 | **GTK 4 / libadwaita** | `~/.config/gtk-4.0/gtk.css` + gsettings `color-scheme` and `accent-color` | Light/dark and accent live; full palette for apps started afterwards (libadwaita only reads custom colors at startup) |
-| **Qt / KDE apps** | `kdeglobals` color groups + Breeze style, then a `KGlobalSettings` D-Bus notification | Live (needs `QT_QPA_PLATFORMTHEME=kde`, set in `hypr/conf/env.lua`) |
+| **Qt / KDE apps** | `kdeglobals` color groups + Breeze style, then a `KGlobalSettings` D-Bus notification | Live (needs `plasma-integration`, `breeze` and `kconfig`; `QT_QPA_PLATFORMTHEME=kde` is set in `hypr/conf/env.lua`) |
 | **Electron, Chromium, portals** | gsettings `color-scheme` | Light/dark live |
 
 GTK and Qt are handled by `quickshell/scripts/sync-system-colors.py`, which `Theme.qml` runs (debounced by 150ms) with the 11 palette colors.
 
-Apps started through D-Bus or systemd (Dolphin opened from another app, portals, …) don't inherit Hyprland's environment, so `hypr/conf/autostart.lua` exports `QT_QPA_PLATFORMTHEME` with `dbus-update-activation-environment`. As a fallback, the qt6ct palette is kept in sync too: an app that still starts with `qt6ct` opens with the right colors, but won't update live.
+Apps started through D-Bus or systemd (Dolphin opened from another app, portals, …) don't inherit Hyprland's environment, so `hypr/conf/autostart.lua` exports `QT_QPA_PLATFORMTHEME` with `dbus-update-activation-environment`. As a fallback, the qt6ct palette is kept in sync too: an app that still starts with `qt6ct` opens with the right colors, but won't update live. `env.lua` checks the Qt plugin directories at startup. If the KDE platform theme plugin (`KDEPlasmaPlatformTheme6.so`, from `plasma-integration`) is missing but qt6ct is installed, it sets `QT_QPA_PLATFORMTHEME=qt6ct` instead, because `kde` without its plugin silently falls back to stock Qt colors. In that case the script creates `qt6ct.conf` itself. `./install.sh` reports `plasma-integration`, `breeze` and `kconfig` as required.
 
 ### One Visual Language
 

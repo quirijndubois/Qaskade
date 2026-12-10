@@ -5,7 +5,7 @@ title: Install Script
 
 # Install Script
 
-`install.sh` syncs the repo's config directories into `~/.config/` using `rsync`, optionally watching for changes.
+`install.sh` checks that everything Qaskade needs is installed, syncs the repo's config directories into `~/.config/` using `rsync`, and fills in first-run defaults. It can optionally watch for changes.
 
 ---
 
@@ -17,7 +17,23 @@ title: Install Script
 ./install.sh
 ```
 
-Copies `hypr/`, `kitty/`, and `quickshell/` into `~/.config/hypr/`, `~/.config/kitty/`, and `~/.config/quickshell/`. Prints which files changed.
+1. Checks dependencies: programs, fonts, icon and cursor themes, and the optional pywalfox conda environment. Missing required packages are marked `✗`, optional ones `!`. It also warns when another notification daemon (dunst, mako, swaync) is installed.
+2. On Arch, offers to install the missing packages (repo packages through `pacman`, the rest through `paru` or `yay`).
+3. Copies `hypr/`, `kitty/`, and `quickshell/` into `~/.config/hypr/`, `~/.config/kitty/`, and `~/.config/quickshell/`. Prints which files changed.
+4. Applies first-run defaults (see below).
+
+The script refuses to run as root, and works from any directory.
+
+### Options
+
+| Option | Effect |
+|---|---|
+| `--watch` | Re-sync on every change after the initial install |
+| `--install` | Install missing packages without asking |
+| `--yes` | Pass `--noconfirm` to pacman / the AUR helper and skip the prompt |
+| `--skip-deps` | Skip the dependency check |
+
+Without `--install`, the script asks before installing when it runs in a terminal, and only prints the missing packages otherwise.
 
 ### Watch Mode
 
@@ -57,16 +73,19 @@ rsync -a --itemize-changes \
 
 If anything under `hypr/` changed and Hyprland is running (`$HYPRLAND_INSTANCE_SIGNATURE` is set), the script runs `hyprctl reload`. Hyprland's auto-reload only watches `hyprland.lua` itself, so edits to the `conf/*.lua` files it `dofile`s would otherwise not take effect until the next login.
 
-### main-items Bootstrap
+### Dependency Check
 
-On first install, if `~/.config/quickshell/main-items` doesn't exist, the script creates it with the default menu order:
+The `DEPS` array lists every dependency as `kind|probe|arch-package|level|purpose`. `kind` is `cmd` (an executable on `PATH`), `font` (a substring of a `fc-list : family` entry) or `path` (a file or glob). `level` is `req` or `opt`. Missing packages are collected once each. With `--install`, or after a yes at the prompt, each one goes to `pacman -S --needed` if `pacman -Si` finds it, and to `paru`/`yay` otherwise. After installing, the font cache is refreshed and the check runs again so the final summary is accurate.
 
-```sh
-printf 'appearance apps bluetooth wifi clipboard notifications emoji system power\n' \
-    > "$quickshell_config/main-items"
-```
+### First-Run Defaults
 
-This ensures the settings overlay has a working menu on a fresh install without overwriting a customized order on subsequent installs.
+`bootstrap()` only fills in what isn't set yet, so re-running never overrides a choice you made:
+
+- `~/.config/quickshell/main-items` gets the default menu order (`appearance apps bluetooth wifi clipboard notifications emoji system power`).
+- `~/wallpapers/` is created.
+- If no `default` cursor theme exists (in `~/.icons`, `~/.local/share/icons` or `/usr/share/icons`), `~/.local/share/icons/default/index.theme` is written to inherit Adwaita. XWayland and some toolkits look the cursor up there rather than through `XCURSOR_THEME`.
+- If the GTK icon theme is still the stock `Adwaita` and Papirus is installed, it is set to `Papirus-Dark`.
+- If `kdeglobals` has no icon theme, it is set to `Papirus-Dark` (or `breeze`). Quickshell's app launcher and tray look icons up through the Qt icon theme.
 
 ### Watch Mode
 

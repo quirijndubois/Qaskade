@@ -9,12 +9,14 @@ title: Installation
 
 ### Arch Linux
 
+The quickest way is to let the install script do it: `./install.sh --install` (step 2) installs every missing package. To install them by hand:
+
 ```bash
 # Official repositories
-sudo pacman -S hyprland kitty awww hypridle hyprshot hyprpicker wl-clipboard cliphist kconfig
-
-# AUR
-paru -S quickshell-git
+sudo pacman -S hyprland quickshell kitty awww hypridle hyprshot hyprpicker wl-clipboard cliphist \
+  networkmanager wireplumber playerctl brightnessctl bluez-utils kconfig rsync python \
+  ttf-nerd-fonts-symbols-mono ttf-jetbrains-mono-nerd adwaita-cursors papirus-icon-theme \
+  plasma-integration breeze
 ```
 
 > **Do not install dunst.** Quickshell registers itself as the `org.freedesktop.Notifications` D-Bus service. If dunst is running it will claim that name first and Quickshell won't receive any notifications. Mask it:
@@ -22,7 +24,7 @@ paru -S quickshell-git
 > systemctl --user mask dunst
 > ```
 
-`kconfig` provides `kwriteconfig6`, used to sync the Qt6 color scheme when the palette changes.
+`plasma-integration`, `breeze` and `kconfig` (which provides `kwriteconfig6`) make Qt/KDE apps such as Dolphin follow the palette. Without them those apps keep the stock Qt look.
 
 ### Other Distributions
 

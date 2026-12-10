@@ -7,6 +7,24 @@ title: Troubleshooting
 
 ## Common Issues
 
+### Cursor Disappears When It Stops Moving
+
+**Problem:** The pointer is visible while you move the mouse but vanishes when it stands still.
+
+**Solution:** This is a hardware-cursor problem in the GPU driver. Qaskade turns hardware cursors off (`cursor.no_hardware_cursors = 1` in `hypr/conf/input.lua`), so make sure the current config is synced (`./install.sh`) and log in again. Also check that a cursor theme is installed (`adwaita-cursors`); `./install.sh` reports it if it is missing.
+
+### Dolphin and Other Qt Apps Ignore the Palette
+
+**Problem:** GTK apps and Kitty change color, but Dolphin and other Qt/KDE apps keep the default look.
+
+**Solution:** Install `plasma-integration`, `breeze` and `kconfig` (`./install.sh --install` does this), then log out and back in so Hyprland sets `QT_QPA_PLATFORMTHEME=kde`. Check with `hyprctl getenv QT_QPA_PLATFORMTHEME` or `echo $QT_QPA_PLATFORMTHEME` in a Kitty window. If it says `qt6ct`, the KDE plugin wasn't found and apps only pick up the palette when they start.
+
+### Missing Icons or Boxes Instead of Glyphs
+
+**Problem:** The bar shows empty boxes, or the app launcher and tray have no icons.
+
+**Solution:** Run `./install.sh`. It lists any missing font (a Nerd Font for glyphs, JetBrains Mono) or icon theme (Papirus) and can install them with `./install.sh --install`.
+
 ### Quickshell Won't Start
 
 **Problem:** Quickshell doesn't start or crashes immediately.
