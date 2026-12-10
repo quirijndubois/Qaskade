@@ -13,6 +13,10 @@ BarText {
     caption: "MEM"
     text: memUsage + "%"
     color: memUsage > 85 ? Theme.red : Theme.text
+    // Above the red threshold, held until usage drops 10 points below it
+    // so a "busy only" module doesn't flicker in and out
+    property bool busy: false
+    onMemUsageChanged: busy = memUsage > 85 || (busy && memUsage > 75)
     moduleId: "memory"
     modulePopup: popup
 

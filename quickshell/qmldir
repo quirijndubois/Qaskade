@@ -7,3 +7,4 @@ singleton Theme 1.0 Theme.qml
 singleton GitRepos 1.0 GitRepos.qml
 singleton DockerStatus 1.0 DockerStatus.qml
 singleton ClaudeUsage 1.0 ClaudeUsage.qml
+singleton ProtonVpn 1.0 ProtonVpn.qml

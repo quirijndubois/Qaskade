@@ -118,10 +118,10 @@ Item {
 
     // Pages below another page. Back walks up through them, and opening one
     // straight from search or IPC puts its parents on the nav stack.
-    readonly property var pageParents: ({ wifi: "connections", bluetooth: "connections", bt_device: "bluetooth",
+    readonly property var pageParents: ({ wifi: "connections", bluetooth: "connections", vpn: "connections", bt_device: "bluetooth", vpn_country: "vpn",
                                           git: "developer", docker: "developer", claude: "developer", git_repos: "git" })
     // Connections and Developer only lead to their sub-pages
-    readonly property var hubChildren: ({ connections: ["wifi", "bluetooth"], developer: ["git", "docker", "claude"] })
+    readonly property var hubChildren: ({ connections: ["wifi", "bluetooth", "vpn"], developer: ["git", "docker", "claude"] })
     readonly property bool isHubPage: page === "connections" || page === "developer"
     // The hub the shown page belongs to, so it stays drawn while a sub-page slides in
     readonly property string hubPage: {
@@ -134,7 +134,12 @@ Item {
           sub: root.wifiNetworks.find(n => n.inUse)?.ssid ?? (root.wifiScanning ? "Scanning…" : "Not connected") },
         { page: "bluetooth", label: "Bluetooth", icon: root.btEnabled ? "bluetooth" : "bluetoothOff",
           sub: !root.btAdapter ? "No adapter" : !root.btEnabled ? "Off"
-             : root.btPaired.filter(d => d.connected).length + " connected" }
+             : root.btPaired.filter(d => d.connected).length + " connected" },
+        { page: "vpn", label: "VPN", icon: ProtonVpn.connected ? "shieldLock" : "vpn",
+          sub: !ProtonVpn.installed ? "protonvpn not installed"
+             : ProtonVpn.busy === "connect" ? "Connecting…"
+             : ProtonVpn.connected ? ProtonVpn.server + " · " + ProtonVpn.location
+             : ProtonVpn.loaded && !ProtonVpn.signedIn ? "Not signed in" : "Disconnected" }
     ] : hubPage === "developer" ? [
         { page: "git", label: "Git", icon: "git",
           sub: GitRepos.attentionCount === 0 ? "All repos clean" : GitRepos.attentionCount + " repos need attention" },
@@ -145,12 +150,14 @@ Item {
           sub: ClaudeUsage.session ? "Session " + Math.round(ClaudeUsage.session.pct) + "% used" : "No usage data yet" }
     ] : []
 
-    // The Wi-Fi and Bluetooth pages share one list; connSection says which it shows
+    // The Wi-Fi, Bluetooth and VPN pages share one list; connSection says which it shows
     property string connSection: "wifi"
-    readonly property bool isConnPage: page === "wifi" || page === "bluetooth"
+    readonly property bool isConnPage: page === "wifi" || page === "bluetooth" || page === "vpn"
     readonly property var connItems: {
         if (root.connSection === "bluetooth")
             return root.btAdapter ? root.btItems : [{ type: "section", note: true, label: "No Bluetooth adapter" }]
+        if (root.connSection === "vpn")
+            return root.vpnItems
         if (root.wifiNetworks.length === 0)
             return [{ type: "section", note: true, label: root.wifiScanning ? "Scanning…" : "No networks found" }]
         return root.wifiNetworks.map(n => ({ type: "wifi", net: n }))
@@ -160,7 +167,8 @@ Item {
     property string _connSelectedKey: ""
     function _connKey(item) {
         if (!item) return ""
-        return item.net ? "wifi:" + item.net.ssid : item.dev ? "bt:" + item.dev.address : item.type
+        return item.net ? "wifi:" + item.net.ssid : item.dev ? "bt:" + item.dev.address
+             : item.code ? "vpn:" + item.code : item.type
     }
     property var wifiNetworks: []
     property bool wifiScanning: false
@@ -168,6 +176,47 @@ Item {
     property string wifiPasswordInput: ""
     property var wifiPendingNetwork: null
     property string wifiError: ""
+
+    // Proton VPN. Signing in takes the username and password here, then
+    // ProtonVpn runs `protonvpn signin` and reports which second factor it
+    // asks for (ProtonVpn.signinStage), which the same prompt then takes.
+    readonly property var vpnItems: {
+        if (!ProtonVpn.installed)
+            return [{ type: "section", note: true, label: "The protonvpn CLI is not installed" }]
+        if (!ProtonVpn.loaded)
+            return [{ type: "section", note: true, label: "Checking…" }]
+        if (!ProtonVpn.signedIn)
+            return [{ type: "vpn_signin", label: "Sign in to Proton VPN" }]
+        const items = [{ type: "vpn_toggle", label: "Proton VPN" }]
+        items.push({ type: "section", label: "Countries" })
+        if (ProtonVpn.countries.length === 0)
+            items.push({ type: "section", note: true, label: "Loading countries…" })
+        for (const c of ProtonVpn.countries) items.push({ type: "vpn_country", code: c.code, name: c.name })
+        items.push({ type: "section", label: "Account" })
+        items.push({ type: "vpn_signout", label: "Sign out" })
+        return items
+    }
+    // Country page: "Fastest in …", then its servers best score first
+    property var vpnDetailCountry: null     // { code, name }
+    readonly property var vpnServerItems: {
+        const c = root.vpnDetailCountry
+        if (!c) return []
+        const items = [{ type: "vpns_fastest" }, { type: "section", label: "Servers" }]
+        const servers = ProtonVpn.serversCountry === c.code ? ProtonVpn.servers : []
+        if (servers.length === 0)
+            items.push({ type: "section", note: true, label: ProtonVpn.serversLoading ? "Loading servers…" : "No servers found" })
+        for (const sv of servers) items.push({ type: "vpns_server", s: sv })
+        return items
+    }
+    // Country code of the server in use ("NL" for NL#12, "NL" for IS-NL#1)
+    readonly property string vpnCountry: ProtonVpn.connected ? ProtonVpn.server.split("#")[0].split("-").pop() : ""
+    property string vpnFormStep: ""     // "username" | "password" while typing credentials
+    property string vpnUsername: ""
+    property string vpnInput: ""
+    // "username" | "password" | "working" | "code" | "pin" | "touch" | "insert", or "" for the list
+    readonly property string vpnPromptStage: ProtonVpn.signingIn ? ProtonVpn.signinStage : vpnFormStep
+    readonly property bool vpnPromptMode: page === "vpn" && vpnPromptStage !== ""
+    readonly property bool vpnPromptTakesText: ["username", "password", "code", "pin"].includes(vpnPromptStage)
     property string currentLayout: "dwindle"
     property string monitorName: ""
     property string wallpapersDir: homeDir ? homeDir + "/wallpapers/" : ""
@@ -263,7 +312,8 @@ Item {
     onPageChanged: {
         if (page !== "system") root._pendingSystemId = ""
         if (page !== "main") activeSubPage = page
-        if (page === "wifi" || page === "bluetooth") { root._connSelectedKey = ""; root.connSection = page }
+        if (page === "wifi" || page === "bluetooth" || page === "vpn") { root._connSelectedKey = ""; root.connSection = page }
+        if (page !== "vpn") root.vpnResetPrompt()
         if (page === "git" || page === "docker" || page === "claude") root.devSection = page
         if (page === "bluetooth" || page === "bt_device") LibrePods.refresh()
         if (page === "bt_device") btCardsProc.refresh()
@@ -289,6 +339,13 @@ Item {
 
     onSearchQueryChanged: {
         selectedSearchIndex = 0
+        const code = _vpnSearchCountry
+        if (code.length === 2 && ProtonVpn.signedIn && ProtonVpn.serversCountry !== code) ProtonVpn.loadServers(code)
+    }
+    // Country code of a "nl#12" / "is-nl#1" style search, else ""
+    readonly property string _vpnSearchCountry: {
+        const hash = searchQuery.indexOf("#")
+        return hash > 0 ? searchQuery.slice(0, hash).toUpperCase().split("-").pop() : ""
     }
 
     function fuzzyScore(query, str) {
@@ -372,6 +429,16 @@ Item {
                 if (s > 0) results.push({ score: s, type: "docker_container", label: st.name ? st.name + " / " + (c.service || c.name) : c.name, c: c, stack: st.name })
             }
         }
+        for (const c of ProtonVpn.countries) {
+            const s = Math.max(root.fuzzyScore(searchQuery, c.name), searchQuery.toUpperCase() === c.code ? 100 : 0)
+            if (s > 0) results.push({ score: s, type: "vpn_country", label: c.name, code: c.code, name: c.name })
+        }
+        // "nl#12" lists that country's servers (loaded by onSearchQueryChanged)
+        const vpnQuery = searchQuery.toUpperCase()
+        if (vpnQuery.indexOf("#") > 0 && ProtonVpn.serversCountry === root._vpnSearchCountry) {
+            for (const sv of ProtonVpn.servers.filter(sv => sv.name.startsWith(vpnQuery)).slice(0, 50))
+                results.push({ score: 60, type: "vpn_server", label: sv.name, s: sv })
+        }
         for (const l of layoutOptions) {
             const s = Math.max(root.fuzzyScore(searchQuery, l.label), root.fuzzyScore(searchQuery, l.desc))
             if (s > 0) results.push({ score: s, type: "layout", label: l.label, id: l.id, desc: l.desc })
@@ -447,12 +514,16 @@ Item {
         { id: "showClock",      label: "Clock" },
         { id: "showMusic",      label: "Now playing" },
         { id: "showCpu",        label: "CPU" },
+        { id: "busyOnlyCpu",    label: "CPU only when busy", toggle: true },
         { id: "showMemory",     label: "Memory" },
+        { id: "busyOnlyMemory", label: "Memory only when busy", toggle: true },
         { id: "showGpu",        label: "GPU" },
+        { id: "busyOnlyGpu",    label: "GPU only when busy", toggle: true },
         { id: "showInhibit",    label: "Keep awake" },
         { id: "showGit",        label: "Git repositories" },
         { id: "showDocker",     label: "Docker" },
         { id: "showClaude",     label: "Claude usage" },
+        { id: "showVpn",        label: "Proton VPN" },
         { id: "showTray",       label: "System tray" },
         { id: "showNetwork",    label: "Network" },
         { id: "showBluetooth",  label: "Bluetooth" },
@@ -475,6 +546,7 @@ Item {
     readonly property var searchOnlyPages: [
         { id: "wifi",      label: "Wi-Fi",                   icon: "wifi",      parent: "connections" },
         { id: "bluetooth", label: "Bluetooth",               icon: "bluetooth", parent: "connections" },
+        { id: "vpn",       label: "VPN",                     icon: "vpn",       parent: "connections" },
         { id: "git",       label: "Git",                     icon: "git",       parent: "developer" },
         { id: "docker",    label: "Docker",                  icon: "docker",    parent: "developer" },
         { id: "claude",    label: "Claude usage",            icon: "claude",    parent: "developer" },
@@ -500,6 +572,14 @@ Item {
             if (root.btEnabled) {
                 rows.push({ label: "Search for Bluetooth devices", page: "bluetooth", row: "bt_scan", icon: "radar" })
                 rows.push({ label: "Visible to nearby devices", page: "bluetooth", row: "bt_discoverable", icon: "eye" })
+            }
+        }
+        if (ProtonVpn.installed && ProtonVpn.loaded) {
+            if (!ProtonVpn.signedIn)
+                rows.push({ label: "Sign in to Proton VPN", page: "vpn", row: "vpn_signin", icon: "vpn" })
+            else {
+                rows.push({ label: ProtonVpn.connected ? "Disconnect VPN" : "Connect VPN", page: "vpn", row: "vpn_toggle", icon: "vpn" })
+                rows.push({ label: "Sign out of Proton VPN", page: "vpn", row: "vpn_signout", icon: "logout" })
             }
         }
         rows.push({ label: "Fetch Git remotes", page: "git", row: "git_fetch", icon: "refresh" })
@@ -585,6 +665,7 @@ Item {
     Binding { target: GitRepos; property: "pageOpen"; value: root.open && ["developer", "git", "git_repos"].includes(root.page) }
     Binding { target: DockerStatus; property: "pageOpen"; value: root.open && ["developer", "docker"].includes(root.page) }
     Binding { target: ClaudeUsage; property: "pageOpen"; value: root.open && ["developer", "claude"].includes(root.page) }
+    Binding { target: ProtonVpn; property: "pageOpen"; value: root.open && ["connections", "vpn", "vpn_country"].includes(root.page) }
 
 
     readonly property var emojiList: [
@@ -907,6 +988,7 @@ Item {
             wifiPasswordInput = ""
             wifiPendingNetwork = null
             wifiError = ""
+            vpnResetPrompt()
             GitRepos.refresh()
             DockerStatus.refresh()
             ClaudeUsage.refresh(false)
@@ -1113,6 +1195,78 @@ Item {
         id: btCardsDelay
         interval: 1500
         onTriggered: btCardsProc.refresh()
+    }
+
+    function vpnActivateItem(item) {
+        if (!item) return
+        if (item.type === "vpn_signin") {
+            ProtonVpn.signinError = ""
+            root.vpnInput = ""
+            root.vpnFormStep = "username"
+        }
+        else if (item.type === "vpn_toggle") { if (ProtonVpn.connected) ProtonVpn.disconnect(); else ProtonVpn.connect("") }
+        else if (item.type === "vpn_country") root.vpnOpenCountry(item)
+        else if (item.type === "vpn_signout") ProtonVpn.signOut()
+    }
+
+    function vpnOpenCountry(item) {
+        root.vpnDetailCountry = { code: item.code, name: item.name }
+        ProtonVpn.loadServers(item.code)
+        keyNav.navigateTo("vpn_country")
+    }
+
+    function vpnActivateServerItem(item) {
+        const c = root.vpnDetailCountry
+        if (!item || !c) return
+        if (item.type === "vpns_fastest") ProtonVpn.connect(c.code)
+        else if (item.type === "vpns_server" && item.s.online) {
+            if (item.s.name === ProtonVpn.server && ProtonVpn.connected) ProtonVpn.disconnect()
+            else ProtonVpn.connectServer(item.s.name)
+        }
+    }
+
+    // Enter in the sign-in prompt
+    function vpnSubmitPrompt() {
+        const stage = root.vpnPromptStage
+        const text = root.vpnInput
+        if (stage === "username") {
+            if (text.trim() === "") return
+            root.vpnUsername = text.trim()
+            root.vpnFormStep = "password"
+        } else if (stage === "password") {
+            if (text === "") return
+            ProtonVpn.signIn(root.vpnUsername, text)
+        } else if (stage === "code" || stage === "pin") {
+            if (text === "") return
+            ProtonVpn.submitSignin(text)
+        } else if (stage === "insert") {
+            ProtonVpn.submitSignin("")
+        } else return
+        root.vpnInput = ""
+    }
+
+    // Ctrl+V in the sign-in prompt, e.g. a password from a password manager
+    Process {
+        id: vpnPasteProc
+        command: ["wl-paste", "--no-newline"]
+        stdout: StdioCollector {
+            onStreamFinished: root.vpnInput += this.text.replace(/[\r\n]/g, "")
+        }
+    }
+
+    function vpnResetPrompt() {
+        if (ProtonVpn.signingIn) ProtonVpn.cancelSignin()
+        root.vpnFormStep = ""
+        root.vpnInput = ""
+    }
+
+    Connections {
+        target: ProtonVpn
+        // A failed sign-in goes back to the password, with the error under it
+        function onSigninFinished(ok) {
+            root.vpnFormStep = ok ? "" : "password"
+            root.vpnInput = ""
+        }
     }
 
     function btActivateItem(item) {
@@ -1903,6 +2057,7 @@ Item {
     }
 
     function toggleBarModule(id) {
+        if (typeof Theme[id] === "boolean") { Theme[id] = !Theme[id]; return }
         const positions = ["left", "center", "right", "disabled"]
         const current = Theme[id] || "disabled"
         const idx = positions.indexOf(current)
@@ -2033,6 +2188,7 @@ Item {
             case "developer":     return listHeight(hubList)
             case "wifi":
             case "bluetooth":     return root.wifiPasswordMode ? 320 : listHeight(connListView, connHint)
+            case "vpn":           return root.vpnPromptMode ? 320 : listHeight(connListView, connHint)
             case "clipboard":     return listHeight(clipListView)
             case "notifications": return listHeight(notifListView)
             case "system":        return listHeight(sysListView)
@@ -2042,6 +2198,7 @@ Item {
             case "claude":        return listHeight(devListView, devHint)
             case "emoji":         return listHeight(emojiListView)
             case "bt_device":     return listHeight(btDetailList)
+            case "vpn_country":   return listHeight(vpnServerList, vpnServerHint)
             case "layout":        return listHeight(layoutList)
             case "palette":       return listHeight(paletteList)
             case "bar":           return listHeight(barListView)
@@ -2052,8 +2209,8 @@ Item {
         }
 
         readonly property var level2Pages: ["palette", "bar", "layout", "monitor_layout", "wallpapers",
-                                            "wifi", "bluetooth", "git", "docker", "claude"]
-        readonly property var level3Pages: ["bt_device", "git_repos"]
+                                            "wifi", "bluetooth", "vpn", "git", "docker", "claude"]
+        readonly property var level3Pages: ["bt_device", "vpn_country", "git_repos"]
         property real subOffset: level2Pages.indexOf(root.page) >= 0 || level3Pages.indexOf(root.page) >= 0 ? 1.0 : 0.0
         Behavior on subOffset {
             NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
@@ -2087,6 +2244,26 @@ Item {
                     root.wifiPendingNetwork = null
                 } else if (event.text.length > 0) {
                     root.wifiPasswordInput += event.text
+                }
+                event.accepted = true
+                return
+            }
+
+            // VPN sign-in prompt — intercept all input
+            if (root.vpnPromptMode) {
+                if (event.key === Qt.Key_Escape) {
+                    root.vpnResetPrompt()
+                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    root.vpnSubmitPrompt()
+                } else if (event.key === Qt.Key_Tab) {
+                    if (root.vpnPromptStage === "touch") ProtonVpn.useTotp()
+                } else if (root.vpnPromptTakesText) {
+                    if (event.key === Qt.Key_Backspace)
+                        root.vpnInput = root.vpnInput.slice(0, -1)
+                    else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier))
+                        vpnPasteProc.running = true
+                    else if (event.text.length > 0 && event.text.charCodeAt(0) >= 32)
+                        root.vpnInput += event.text
                 }
                 event.accepted = true
                 return
@@ -2183,6 +2360,8 @@ Item {
                         connListView.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "bt_device")
                         btDetailList.positionViewAtIndex(upScroll, ListView.Contain)
+                    else if (root.page === "vpn_country")
+                        vpnServerList.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "layout")
                         layoutList.positionViewAtIndex(upScroll, ListView.Contain)
                     else if (root.page === "bar")
@@ -2220,6 +2399,7 @@ Item {
                              : root.isHubPage      ? root.hubItems.length - 1
                              : root.isConnPage    ? root.connItems.length - 1
                              : root.page === "bt_device"      ? root.btDetailItems.length - 1
+                             : root.page === "vpn_country"    ? root.vpnServerItems.length - 1
                              : root.page === "layout"         ? root.layoutOptions.length - 1
                              : root.page === "bar"            ? Math.max(0, root.barModules.length - 1)
                              : root.page === "git_repos"      ? Math.max(0, root.gitRepoItems.length - 1)
@@ -2262,6 +2442,8 @@ Item {
                         connListView.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "bt_device")
                         btDetailList.positionViewAtIndex(downScroll, ListView.Contain)
+                    else if (root.page === "vpn_country")
+                        vpnServerList.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "layout")
                         layoutList.positionViewAtIndex(downScroll, ListView.Contain)
                     else if (root.page === "bar")
@@ -2306,6 +2488,11 @@ Item {
                     }
                     if (key === Qt.Key_Left && root.page !== "main") {
                         goBack()
+                        event.accepted = true
+                        return
+                    }
+                    if (key === Qt.Key_Right && root.page === "vpn" && root.connItems[root.selectedIndex]?.type === "vpn_country") {
+                        root.vpnOpenCountry(root.connItems[root.selectedIndex])
                         event.accepted = true
                         return
                     }
@@ -2360,6 +2547,7 @@ Item {
                 const item = root.connItems[root.selectedIndex]
                 if (event.key === Qt.Key_R) {
                     if (root.page === "wifi") root.rescanWifi()
+                    else if (root.page === "vpn") ProtonVpn.refresh(true)
                     else root.btSetScanning(!root.btScanning)
                     event.accepted = true
                     return
@@ -2370,6 +2558,19 @@ Item {
                     event.accepted = true
                     return
                 }
+            }
+
+            if (root.page === "vpn_country" && !inSearch && event.key === Qt.Key_R) {
+                if (root.vpnDetailCountry) ProtonVpn.loadServers(root.vpnDetailCountry.code)
+                event.accepted = true
+                return
+            }
+
+            if (root.page === "notifications" && !inSearch && event.key === Qt.Key_C && (event.modifiers & Qt.ControlModifier)) {
+                const ni = notifListView.itemAtIndex(root.selectedIndex)
+                if (ni) ni.copy()
+                event.accepted = true
+                return
             }
 
             if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32) {
@@ -2399,6 +2600,7 @@ Item {
                  : root.page === "system"      ? root.systemSettingItems
                  : root.isConnPage ? root.connItems
                  : root.page === "bt_device"   ? root.btDetailItems
+                 : root.page === "vpn_country" ? root.vpnServerItems
                  : root.isDevPage   ? root.devItems
                  : null
         }
@@ -2440,7 +2642,10 @@ Item {
             } else if (root.isConnPage) {
                 const item = root.connItems[root.selectedIndex]
                 if (item && item.type === "wifi") root.activateWifi(item.net)
+                else if (root.page === "vpn") root.vpnActivateItem(item)
                 else root.btActivateItem(item)
+            } else if (root.page === "vpn_country") {
+                root.vpnActivateServerItem(root.vpnServerItems[root.selectedIndex])
             } else if (root.page === "bt_device") {
                 root.btActivateDetailItem(root.btDetailItems[root.selectedIndex])
             } else if (root.page === "wallpapers") {
@@ -2525,11 +2730,26 @@ Item {
                 return
             }
             else if (result.type === "layout") { root.applyLayout(result.id) }
+            else if (result.type === "vpn_country") {
+                // Already there: show its servers instead
+                if (root.vpnCountry === result.code) {
+                    root.searchQuery = ""
+                    root._enterPage("vpn")
+                    root.vpnOpenCountry(result)
+                    return
+                }
+                ProtonVpn.connect(result.code)
+            }
+            else if (result.type === "vpn_server") {
+                if (!result.s.online) return
+                if (ProtonVpn.connected && ProtonVpn.server === result.s.name) ProtonVpn.disconnect()
+                else ProtonVpn.connectServer(result.s.name)
+            }
             else if (result.type === "menu") root._enterPage(result.id)
             else if (result.type === "page_row") {
                 root._enterPage(result.page)
                 Qt.callLater(() => {
-                    const items = result.page === "bluetooth" ? root.connItems : root.devItems
+                    const items = result.page === "bluetooth" || result.page === "vpn" ? root.connItems : root.devItems
                     const i = items.findIndex(it => it.type === result.row && (!result.limitId || it.l.id === result.limitId))
                     root.selectedIndex = Math.max(0, i)
                     scrollToSelected()
@@ -2576,6 +2796,7 @@ Item {
             else if (root.isDevPage)  devListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "apps")       appListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.isConnPage) connListView.positionViewAtIndex(idx, ListView.Contain)
+            else if (root.page === "vpn_country") vpnServerList.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "palette")    paletteList.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "power")      powerListView.positionViewAtIndex(idx, ListView.Contain)
             else if (root.page === "notifications") notifListView.positionViewAtIndex(idx, ListView.Contain)
@@ -2794,6 +3015,11 @@ Item {
                             }
                         }
 
+                        function copy() {
+                            Notifications.copy(modelData)
+                            root.notifyClipboardCopy()
+                        }
+
                         function animateOut(delay) {
                             _isClearAll = true
                             notifExitDelayTimer.interval = Math.max(1, delay)
@@ -2826,7 +3052,7 @@ Item {
                                 id: notifCol
                                 anchors {
                                     left: parent.left; leftMargin: 14
-                                    right: dismissBtn.left; rightMargin: 10
+                                    right: copyBtn.left; rightMargin: 10
                                     verticalCenter: parent.verticalCenter
                                 }
                                 spacing: 3
@@ -2866,6 +3092,16 @@ Item {
                                     elide: Text.ElideRight
                                     visible: text !== ""
                                 }
+                            }
+
+                            Icon {
+                                id: copyBtn
+                                anchors { right: dismissBtn.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                name: "copy"
+                                size: 16
+                                color: copyHover.hovered ? Theme.text : Theme.subtext
+                                HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: notifDelegate.copy() }
                             }
 
                             Icon {
@@ -3105,18 +3341,34 @@ Item {
                 height: parent.height
                 x: parent.width * (1.0 - keyNav.subOffset) - parent.width * keyNav.sub2Offset
 
-            // ── Wi-Fi / Bluetooth (one list, root.connSection) ──
+            // ── Wi-Fi / Bluetooth / VPN (one list, root.connSection) ──
             Item {
+                id: connPage
                 anchors.fill: parent
-                visible: ["wifi", "bluetooth", "bt_device"].includes(root.activeSubPage)
+                visible: ["wifi", "bluetooth", "vpn", "bt_device", "vpn_country"].includes(root.activeSubPage)
+
+                // Wi-Fi password or VPN sign-in prompt, in place of the list
+                readonly property bool vpnPrompt: root.connSection === "vpn" && root.vpnPromptMode
+                readonly property bool prompting: root.wifiPasswordMode || vpnPrompt
+                readonly property string promptStage: vpnPrompt ? root.vpnPromptStage : "password"
+                readonly property bool promptTakesText: !vpnPrompt || root.vpnPromptTakesText
+                readonly property string promptInput: vpnPrompt ? root.vpnInput : root.wifiPasswordInput
+                readonly property bool promptMasked: promptStage === "password" || promptStage === "pin"
+                readonly property string promptError: vpnPrompt ? ProtonVpn.signinError : root.wifiError
 
                 PageHeader {
                     id: connHeader
-                    title: root.connSection === "wifi" ? "Wi-Fi" : "Bluetooth"
+                    title: root.connSection === "wifi" ? "Wi-Fi" : root.connSection === "vpn" ? "VPN" : "Bluetooth"
                     detail: root.connSection === "wifi"
                           ? (root.wifiScanning ? "Scanning…"
                              : root.wifiNetworks.find(n => n.inUse) ? "Connected to " + root.wifiNetworks.find(n => n.inUse).ssid
                              : "Not connected")
+                          : root.connSection === "vpn"
+                          ? (ProtonVpn.busy === "connect" ? "Connecting…"
+                             : ProtonVpn.busy === "disconnect" ? "Disconnecting…"
+                             : ProtonVpn.busy === "signout" ? "Signing out…"
+                             : ProtonVpn.connected ? "Connected to " + ProtonVpn.server
+                             : ProtonVpn.signedIn ? "Disconnected" : "Proton VPN")
                           : (!root.btEnabled ? "Off"
                              : root.btScanning ? "Scanning…"
                              : root.btPaired.filter(d => d.connected).length + " connected")
@@ -3129,7 +3381,7 @@ Item {
                     model: root.connItems
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    visible: !root.wifiPasswordMode
+                    visible: !connPage.prompting
 
                     delegate: Loader {
                         id: connDelegate
@@ -3138,7 +3390,63 @@ Item {
                         width: connListView.width
                         sourceComponent: modelData.type === "section" ? connSection
                                        : modelData.type === "wifi" ? connWifiRow
+                                       : modelData.type.startsWith("vpn_") ? connVpnRow
                                        : connBtRow
+
+                        Component {
+                            id: connVpnRow
+                            ListRow {
+                                id: vpnRow
+                                readonly property var entry: connDelegate.modelData
+                                readonly property string kind: entry.type
+                                readonly property bool here: kind === "vpn_country" && root.vpnCountry === entry.code
+                                readonly property bool pending: kind === "vpn_country" && ProtonVpn.busy === "connect"
+                                                                && ProtonVpn.connectingTo === entry.code
+                                width: connListView.width
+                                selected: root.selectedIndex === connDelegate.index
+                                icon: kind === "vpn_toggle" ? (ProtonVpn.connected ? "shieldLock" : "shieldOff")
+                                    : kind === "vpn_signout" ? "logout"
+                                    : kind === "vpn_signin" ? "account"
+                                    : "web"
+                                iconColor: (kind === "vpn_toggle" && ProtonVpn.connected) || here ? Theme.accent : Theme.subtext
+                                label: kind === "vpn_country" ? entry.name : entry.label
+                                sublabel: kind === "vpn_toggle"
+                                            ? (ProtonVpn.busy === "connect" ? "Connecting…"
+                                               : ProtonVpn.busy === "disconnect" ? "Disconnecting…"
+                                               : ProtonVpn.connected ? ProtonVpn.server + " · " + ProtonVpn.location
+                                                 + (ProtonVpn.load >= 0 ? " · " + ProtonVpn.load + "% load" : "")
+                                               : "Off · Enter connects to the fastest server")
+                                        : kind === "vpn_signout" ? ProtonVpn.account
+                                        : kind === "vpn_signin" ? "With your Proton account"
+                                        : pending ? "Connecting…"
+                                        : here ? "Connected · " + ProtonVpn.server
+                                        : ""
+                                onClicked: { root.selectedIndex = connDelegate.index; root.vpnActivateItem(entry) }
+
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: vpnRow.kind === "vpn_country"
+                                    text: vpnRow.entry.code ?? ""
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.textSm
+                                }
+
+                                Icon {
+                                    visible: vpnRow.kind === "vpn_country"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "chevronRight"
+                                    size: 16
+                                    color: Theme.subtext
+                                }
+
+                                Toggle {
+                                    visible: vpnRow.kind === "vpn_toggle"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    checked: ProtonVpn.connected
+                                    onToggled: { root.selectedIndex = connDelegate.index; root.vpnActivateItem(vpnRow.entry) }
+                                }
+                            }
+                        }
 
                         Component {
                             id: connSection
@@ -3285,20 +3593,21 @@ Item {
                     id: connHint
                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 20; rightMargin: 20 }
                     height: visible ? 36 : 0
-                    visible: !root.wifiPasswordMode
-                    text: root.btError !== "" ? root.btError
-                        : root.wifiError !== "" ? root.wifiError
+                    visible: !connPage.prompting
+                    readonly property string error: root.connSection === "vpn" ? ProtonVpn.error : root.btError || root.wifiError
+                    text: error !== "" ? error
                         : root.connSection === "wifi" ? "Enter to connect · R to rescan · Del to forget"
+                        : root.connSection === "vpn" ? (ProtonVpn.signedIn ? "Enter on a country for its servers · R to refresh" : "Enter to sign in")
                         : "Enter to connect · → device details · R to scan · Del to forget"
-                    color: root.btError !== "" || root.wifiError !== "" ? Theme.red : Theme.subtext
+                    color: error !== "" ? Theme.red : Theme.subtext
                     font.pixelSize: Theme.textXs
                     elide: Text.ElideRight
                 }
 
-                // Password prompt
+                // Wi-Fi password / VPN sign-in prompt
                 Item {
                     anchors { left: parent.left; right: parent.right; top: connHeader.bottom; bottom: parent.bottom }
-                    visible: root.wifiPasswordMode
+                    visible: connPage.prompting
 
                     Column {
                         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 32; rightMargin: 32 }
@@ -3306,14 +3615,22 @@ Item {
 
                         Label {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: root.wifiPendingNetwork ? root.wifiPendingNetwork.ssid : ""
+                            text: connPage.vpnPrompt ? "Proton VPN"
+                                : root.wifiPendingNetwork ? root.wifiPendingNetwork.ssid : ""
                             font.pixelSize: Theme.textLg
                             font.weight: Font.DemiBold
                         }
 
                         Label {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: "Enter the network password"
+                            text: !connPage.vpnPrompt ? "Enter the network password"
+                                : connPage.promptStage === "username" ? "Enter your Proton account username"
+                                : connPage.promptStage === "password" ? "Password for " + root.vpnUsername
+                                : connPage.promptStage === "code" ? "Enter the code from your authenticator app"
+                                : connPage.promptStage === "pin" ? "Enter your security key PIN"
+                                : connPage.promptStage === "touch" ? "Touch your security key"
+                                : connPage.promptStage === "insert" ? "Insert your security key, then press Enter"
+                                : "Signing in…"
                             color: Theme.subtext
                             font.pixelSize: Theme.textSm
                         }
@@ -3321,6 +3638,7 @@ Item {
                         Item { width: 1; height: 12 }
 
                         Rectangle {
+                            visible: connPage.promptTakesText
                             width: parent.width
                             height: 42
                             radius: Theme.radiusMd
@@ -3334,7 +3652,7 @@ Item {
 
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "•".repeat(root.wifiPasswordInput.length)
+                                    text: connPage.promptMasked ? "•".repeat(connPage.promptInput.length) : connPage.promptInput
                                     font.pixelSize: Theme.textMd
                                 }
 
@@ -3348,8 +3666,11 @@ Item {
 
                             Label {
                                 anchors { left: parent.left; leftMargin: 17; verticalCenter: parent.verticalCenter }
-                                visible: root.wifiPasswordInput === ""
-                                text: "Password"
+                                visible: connPage.promptInput === ""
+                                text: connPage.promptStage === "username" ? "Username"
+                                    : connPage.promptStage === "code" ? "6-digit code"
+                                    : connPage.promptStage === "pin" ? "PIN"
+                                    : "Password"
                                 color: Theme.subtext
                             }
                         }
@@ -3357,11 +3678,22 @@ Item {
                         Label {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
-                            visible: root.wifiError !== ""
-                            text: root.wifiError
+                            visible: connPage.promptError !== ""
+                            text: connPage.promptError
                             color: Theme.red
                             font.pixelSize: Theme.textSm
                             elide: Text.ElideRight
+                        }
+
+                        Label {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            visible: connPage.vpnPrompt
+                            text: connPage.promptStage === "touch" ? "Tab to use an authenticator code instead · Esc to cancel"
+                                : connPage.promptStage === "working" ? "Esc to cancel"
+                                : "Enter to continue · Esc to cancel"
+                            color: Theme.subtext
+                            font.pixelSize: Theme.textXs
                         }
                     }
                 }
@@ -3371,7 +3703,7 @@ Item {
                     property bool blinkOn: true
                     interval: 530
                     repeat: true
-                    running: root.wifiPasswordMode
+                    running: connPage.prompting
                     onTriggered: blinkOn = !blinkOn
                     onRunningChanged: if (!running) blinkOn = true
                 }
@@ -3527,6 +3859,16 @@ Item {
                                     }
                                 }
 
+                                Label {
+                                    readonly property string usage: devRow.kind === "stack" ? DockerStatus.usageText(devRow.st.containers)
+                                                                  : devRow.kind === "container" && devRow.c.state === "running" ? DockerStatus.usageText([devRow.c])
+                                                                  : ""
+                                    visible: devRow.isDocker && !devRow.busy && usage !== ""
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: usage
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.textXs
+                                }
                                 Label {
                                     visible: devRow.isDocker
                                     anchors.verticalCenter: parent.verticalCenter
@@ -3834,14 +4176,24 @@ Item {
                         id: barRow
                         required property var modelData
                         required property int index
-                        readonly property string pos: Theme[modelData.id] || "disabled"
+                        readonly property string pos: modelData.toggle ? (Theme[modelData.id] ? "on" : "disabled")
+                                                                       : Theme[modelData.id] || "disabled"
                         selected: root.selectedIndex === index
                         label: modelData.label
                         labelColor: pos === "disabled" ? Theme.subtext : Theme.text
                         onClicked: { root.selectedIndex = index; keyNav.activateItem() }
 
+                        // Usage modules' "only when busy" rows: an on/off switch
+                        Toggle {
+                            visible: barRow.modelData.toggle === true
+                            anchors.verticalCenter: parent.verticalCenter
+                            checked: visible && Theme[barRow.modelData.id] === true
+                            onToggled: { root.selectedIndex = barRow.index; keyNav.activateItem() }
+                        }
+
                         // Segmented control: left · center · right · off
                         Rectangle {
+                            visible: !barRow.modelData.toggle
                             anchors.verticalCenter: parent.verticalCenter
                             width: 200
                             height: 28
@@ -3986,6 +4338,138 @@ Item {
                 width: parent.width
                 height: parent.height
                 x: parent.width * (1.0 - keyNav.sub2Offset)
+
+            // ── VPN country: fastest, then each server ────────
+            Item {
+                anchors.fill: parent
+                visible: root.activeSubPage === "vpn_country"
+
+                PageHeader {
+                    id: vpnServerHeader
+                    title: root.vpnDetailCountry ? root.vpnDetailCountry.name : ""
+                    detail: ProtonVpn.busy === "connect" ? "Connecting…"
+                          : ProtonVpn.busy === "disconnect" ? "Disconnecting…"
+                          : root.vpnDetailCountry && root.vpnCountry === root.vpnDetailCountry.code ? "Connected to " + ProtonVpn.server
+                          : ProtonVpn.servers.length > 0 ? ProtonVpn.servers.filter(sv => sv.online).length + " servers online"
+                          : ""
+                    onBackClicked: keyNav.goBack()
+                }
+
+                ListView {
+                    id: vpnServerList
+                    anchors { left: parent.left; right: parent.right; top: vpnServerHeader.bottom; bottom: vpnServerHint.top; topMargin: 8 }
+                    model: root.vpnServerItems
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    delegate: Loader {
+                        id: vpnsDelegate
+                        required property var modelData
+                        required property int index
+                        width: vpnServerList.width
+                        sourceComponent: modelData.type === "section" ? vpnsSection : vpnsRow
+
+                        Component {
+                            id: vpnsSection
+                            Item {
+                                width: vpnServerList.width
+                                height: vpnsDelegate.modelData.note ? 32 : 40
+                                SectionLabel {
+                                    visible: !vpnsDelegate.modelData.note
+                                    anchors { left: parent.left; leftMargin: 20; bottom: parent.bottom; bottomMargin: 6 }
+                                    text: vpnsDelegate.modelData.label
+                                }
+                                Label {
+                                    visible: !!vpnsDelegate.modelData.note
+                                    anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
+                                    text: vpnsDelegate.modelData.label
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.textSm
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: vpnsRow
+                            ListRow {
+                                id: srvRow
+                                readonly property var sv: vpnsDelegate.modelData.s ?? null
+                                readonly property bool fastest: vpnsDelegate.modelData.type === "vpns_fastest"
+                                readonly property bool here: sv !== null && ProtonVpn.connected && ProtonVpn.server === sv.name
+                                readonly property bool pending: ProtonVpn.busy === "connect"
+                                    && ProtonVpn.connectingTo === (fastest ? root.vpnDetailCountry.code : sv.name)
+                                width: vpnServerList.width
+                                selected: root.selectedIndex === vpnsDelegate.index
+                                icon: fastest ? "radar" : here ? "shieldLock" : "vpn"
+                                iconColor: here || (fastest && root.vpnCountry === root.vpnDetailCountry.code) ? Theme.accent : Theme.subtext
+                                label: fastest ? "Fastest server in " + root.vpnDetailCountry.name : sv.name
+                                labelColor: sv && !sv.online ? Theme.subtext : Theme.text
+                                sublabel: pending ? "Connecting…"
+                                        : fastest ? "Picks the best server by load and distance"
+                                        : [sv.city,
+                                           sv.entry !== root.vpnDetailCountry.code ? "via " + sv.entry : "",
+                                           !sv.online ? "Maintenance" : here ? "Connected" : ""].filter(t => t).join(" · ")
+                                onClicked: { root.selectedIndex = vpnsDelegate.index; root.vpnActivateServerItem(vpnsDelegate.modelData) }
+
+                                // Feature tags
+                                Repeater {
+                                    model: !srvRow.sv ? []
+                                         : srvRow.sv.features.concat(srvRow.sv.tier === 0 ? ["free"] : [])
+                                    Rectangle {
+                                        required property var modelData
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: tagLabel.implicitWidth + 10
+                                        height: 18
+                                        radius: Theme.radiusSm
+                                        color: Theme.hover
+                                        Label {
+                                            id: tagLabel
+                                            anchors.centerIn: parent
+                                            text: ({ "p2p": "P2P", "tor": "Tor", "streaming": "Streaming",
+                                                     "secure-core": "Secure Core", "free": "Free" })[parent.modelData] ?? parent.modelData
+                                            color: Theme.subtext
+                                            font.pixelSize: Theme.textXs
+                                        }
+                                    }
+                                }
+
+                                // Load
+                                Item {
+                                    visible: !!srvRow.sv && srvRow.sv.online && srvRow.sv.load >= 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 84
+                                    height: 18
+                                    Meter {
+                                        anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                                        width: 44
+                                        value: srvRow.sv ? srvRow.sv.load : 0
+                                        fillColor: Theme.green
+                                        warnAt: 70
+                                        critAt: 90
+                                        duration: 0
+                                    }
+                                    Label {
+                                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                        text: srvRow.sv ? srvRow.sv.load + "%" : ""
+                                        color: Theme.subtext
+                                        font.pixelSize: Theme.textSm
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Label {
+                    id: vpnServerHint
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 20; rightMargin: 20 }
+                    height: 36
+                    text: ProtonVpn.error !== "" ? ProtonVpn.error : "Enter to connect · R to reload"
+                    color: ProtonVpn.error !== "" ? Theme.red : Theme.subtext
+                    font.pixelSize: Theme.textXs
+                    elide: Text.ElideRight
+                }
+            }
 
             // ── Bluetooth device ──────────────────────────────
             Item {
@@ -4280,6 +4764,13 @@ Item {
                             : kind === "system_item" ? (modelData.sub || "System setting")
                             : kind === "bar_module" ? "Bar layout"
                             : kind === "emoji" ? "Emoji"
+                            : kind === "vpn_country" ? (ProtonVpn.busy === "connect" && ProtonVpn.connectingTo === modelData.code ? "VPN · Connecting…"
+                                                        : root.vpnCountry === modelData.code ? "VPN · Connected to " + ProtonVpn.server + " · Enter for servers"
+                                                        : "VPN · Connect to the fastest server")
+                            : kind === "vpn_server" ? ["VPN server", modelData.s.city,
+                                                       !modelData.s.online ? "Maintenance"
+                                                       : ProtonVpn.connected && ProtonVpn.server === modelData.s.name ? "Connected"
+                                                       : modelData.s.load + "% load"].filter(t => t).join(" · ")
                             : kind === "wifi" ? (modelData.inUse ? "Wi-Fi · Connected" : "Wi-Fi")
                             : kind === "bluetooth" ? (modelData.connected ? "Bluetooth · Connected" : modelData.paired ? "Bluetooth" : "Bluetooth · Available")
                             : kind === "app" ? "Application"
@@ -4296,6 +4787,8 @@ Item {
                         : kind === "clipboard" ? "clipboard"
                         : kind === "system_item" || kind === "bar_module" ? "cog"
                         : kind === "wifi" ? "wifi"
+                        : kind === "vpn_country" ? (root.vpnCountry === modelData.code ? "shieldLock" : "vpn")
+                        : kind === "vpn_server" ? (ProtonVpn.connected && ProtonVpn.server === modelData.s.name ? "shieldLock" : "vpn")
                         : kind === "bluetooth" ? Theme.deviceIcon(modelData.dev.icon)
                         : kind === "palette" ? "palette"
                         : ""

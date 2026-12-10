@@ -14,6 +14,10 @@ BarText {
     caption: "CPU"
     text: cpuUsage + "%"
     color: cpuUsage > 80 ? Theme.red : Theme.text
+    // Above the red threshold, held until usage drops 10 points below it
+    // so a "busy only" module doesn't flicker in and out
+    property bool busy: false
+    onCpuUsageChanged: busy = cpuUsage > 80 || (busy && cpuUsage > 70)
     moduleId: "cpu"
     modulePopup: popup
 

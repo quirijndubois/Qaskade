@@ -21,6 +21,12 @@ Singleton {
         root.history = []
     }
 
+    // Copies the summary and body to the clipboard
+    function copy(entry) {
+        const text = [entry.summary, entry.body].filter(t => t !== "").join("\n")
+        if (text !== "") Quickshell.execDetached(["wl-copy", "--", text])
+    }
+
     NotificationServer {
         id: server
         keepOnReload: true

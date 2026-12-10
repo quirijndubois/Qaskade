@@ -48,7 +48,17 @@ ShellRoot {
         function openSearch()  { settingsWindow.navigate("search"); root.settingsOpen = true }
         function openEmoji()   { settingsWindow.navigate("emoji"); root.settingsOpen = true }
         function openBluetooth() { settingsWindow.navigate("bluetooth"); root.settingsOpen = true }
+        function openVpn()     { settingsWindow.navigate("vpn"); root.settingsOpen = true }
         function close()       { root.settingsOpen = false }
+    }
+
+    IpcHandler {
+        target: "vpn"
+
+        // Connects to the fastest server, or disconnects
+        function toggle()      { if (ProtonVpn.connected) ProtonVpn.disconnect(); else ProtonVpn.connect("") }
+        function connect()     { ProtonVpn.connect("") }
+        function disconnect()  { ProtonVpn.disconnect() }
     }
 
     IpcHandler {
@@ -155,6 +165,12 @@ ShellRoot {
 
     Process {
         command: ["sh", "-c", "pgrep -x awww-daemon > /dev/null || awww-daemon"]
+        running: true
+    }
+
+    // Bluetooth headphones that reconnect with audio profile "off" get their best profile back
+    Process {
+        command: ["sh", Quickshell.env("HOME") + "/.config/quickshell/scripts/bt-audio-guard.sh"]
         running: true
     }
 

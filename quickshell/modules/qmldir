@@ -20,3 +20,4 @@ NotchView 1.0 NotchView.qml
 GitModule 1.0 GitModule.qml
 DockerModule 1.0 DockerModule.qml
 ClaudeModule 1.0 ClaudeModule.qml
+VpnModule 1.0 VpnModule.qml

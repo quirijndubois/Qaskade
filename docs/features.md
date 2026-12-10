@@ -15,8 +15,8 @@ title: Features
 
 ## Settings Overlay (`Alt+S`)
 
-- **Fuzzy search** across menu pages, wallpapers, palettes, layouts, bar modules, apps, Wi-Fi networks, Bluetooth devices, Git repos, Docker stacks and containers, clipboard history, monitors, and settings
-- **Connections page** - Wi-Fi networks and Bluetooth devices, each on its own sub-page
+- **Fuzzy search** across menu pages, wallpapers, palettes, layouts, bar modules, apps, Wi-Fi networks, Bluetooth devices, VPN countries and servers, Git repos, Docker stacks and containers, clipboard history, monitors, and settings
+- **Connections page** - Wi-Fi networks, Bluetooth devices and Proton VPN (sign-in, connect by country), each on its own sub-page
 - **Developer page** - sub-pages for the Git status of your repos under `~/dev`, Docker compose stacks with start/stop, and your Claude usage limits
 - **Monitor arrangement page** - place monitors beside each other and assign workspaces to specific monitors
 - **Settings page** - sections for appearance (color palette, bar layout, wallpaper tags), displays (scale, enable/disable, arrangement), mouse and touchpad (pointer speed, natural scrolling, scroll speed), windows (tiling layout, blur), and the shell (bar text size, Vim keys)

@@ -24,7 +24,12 @@ Singleton {
     property string showGit:        "disabled"
     property string showDocker:     "disabled"
     property string showClaude:     "disabled"
+    property string showVpn:        "center"
     property string showTray:       "right"
+    // Only show the module while usage is above its warning threshold
+    property bool busyOnlyCpu:      false
+    property bool busyOnlyMemory:   false
+    property bool busyOnlyGpu:      false
     property int  gapsOut:        10
     property bool vimBinds:     false
 
@@ -95,6 +100,9 @@ Singleton {
         radar:              "\u{F0437}",
         eye:                "\u{F0208}",
         shieldCheck:        "\u{F0565}",
+        shieldLock:         "\u{F099D}",
+        shieldOff:          "\u{F099E}",
+        vpn:                "\u{F0582}",
         trash:              "\u{F0A7A}",
         battery:            "\u{F0079}",
         ethernet:           "\u{F0200}",
@@ -108,6 +116,7 @@ Singleton {
         palette:            "\u{F03D8}",
         bell:               "\u{F009A}",
         clipboard:          "\u{F0147}",
+        copy:               "\u{F018F}",
         emoji:              "\u{F0C7A}",
         cog:                "\u{F0493}",
         power:              "\u{F0425}",
@@ -289,7 +298,10 @@ Singleton {
             showWorkspaces: root.showWorkspaces, showMenu: root.showMenu,
             showGpu: root.showGpu, showMusic: root.showMusic,
             showInhibit: root.showInhibit, showGit: root.showGit,
-            showDocker: root.showDocker, showClaude: root.showClaude
+            showDocker: root.showDocker, showClaude: root.showClaude,
+            showVpn: root.showVpn,
+            busyOnlyCpu: root.busyOnlyCpu, busyOnlyMemory: root.busyOnlyMemory,
+            busyOnlyGpu: root.busyOnlyGpu
         }))
     }
 
@@ -382,6 +394,10 @@ Singleton {
     onShowGitChanged: saveBarModules()
     onShowDockerChanged: saveBarModules()
     onShowClaudeChanged: saveBarModules()
+    onShowVpnChanged: saveBarModules()
+    onBusyOnlyCpuChanged: saveBarModules()
+    onBusyOnlyMemoryChanged: saveBarModules()
+    onBusyOnlyGpuChanged: saveBarModules()
 
     onBarFontSizeChanged: saveToFile(saveBarFontSizeProc, "bar-font-size", barFontSize)
 
@@ -530,7 +546,11 @@ Singleton {
                         if (obj.showGit !== undefined)        root.showGit        = obj.showGit
                         if (obj.showDocker !== undefined)     root.showDocker     = obj.showDocker
                         if (obj.showClaude !== undefined)     root.showClaude     = obj.showClaude
+                        if (obj.showVpn !== undefined)        root.showVpn        = obj.showVpn
                         if (obj.showTray !== undefined)       root.showTray       = root._migratePos(obj.showTray,       "right")
+                        if (obj.busyOnlyCpu !== undefined)    root.busyOnlyCpu    = obj.busyOnlyCpu
+                        if (obj.busyOnlyMemory !== undefined) root.busyOnlyMemory = obj.busyOnlyMemory
+                        if (obj.busyOnlyGpu !== undefined)    root.busyOnlyGpu    = obj.busyOnlyGpu
                     } catch(e) {}
                 }
             }

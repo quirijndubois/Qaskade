@@ -19,7 +19,9 @@ The status bar is a Quickshell `PanelWindow` anchored to the top of each monitor
 
 Each module is assigned to the left, center or right notch, or turned off, in **Settings → Settings → Bar layout**. A notch with no modules is not drawn. Within a notch, modules always appear in this order:
 
-Menu · Workspaces · Clock · Now playing · CPU · Memory · GPU · Git · Docker · Claude · Keep awake · Network · Bluetooth · Sound · Battery · Tray
+Menu · Workspaces · Clock · Now playing · CPU · Memory · GPU · Git · Docker · Claude · VPN · Keep awake · Network · Bluetooth · Sound · Battery · Tray
+
+CPU, Memory and GPU each have an **… only when busy** row right below them, toggled with `Enter` or a click like any other switch. With it on, the module stays hidden until usage turns red (above 80%, or 85% for memory) and disappears again once usage drops 10 points below that.
 
 By default everything important sits in the center notch: workspace dots, the clock, network bars, Bluetooth, sound and battery.
 
@@ -71,7 +73,7 @@ Variants {
 
 `Island.qml` draws one notch: a `Rectangle` with only its bottom corners rounded, plus two small `Shape`s that form concave "shoulders" so the notch blends into the screen edge. Its width animates to `contentWidth + padding * 2`.
 
-`BarRow.qml` is a `Row` holding every module for one position (`pos: "left" | "center" | "right"`). Each module is visible when its `Theme.showX` equals `pos`. Because `Row` skips hidden children, spacing stays even. Modules that poll in the background (CPU, memory, GPU, network) are wrapped in `Loader`s, so they only run where they are shown.
+`BarRow.qml` is a `Row` holding every module for one position (`pos: "left" | "center" | "right"`). Each module is visible when its `Theme.showX` equals `pos`. Because `Row` skips hidden children, spacing stays even. Modules that poll in the background (CPU, memory, GPU, network) are wrapped in `Loader`s, so they only run where they are shown. With `Theme.busyOnlyCpu` / `busyOnlyMemory` / `busyOnlyGpu` set, the `Loader` stays active (so it keeps polling) but is only visible while the module's `busy` flag is set.
 
 ### Transparent Input Region
 

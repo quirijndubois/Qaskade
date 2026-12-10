@@ -158,6 +158,32 @@ hl.bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = tr
 hl.bind("XF86AudioPlay", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
 hl.bind("XF86AudioPrev", hl.dsp.exec_cmd("playerctl previous"), { locked = true })
 
+-- Logitech MX special keys (MX Mechanical Mini, MX Keys S/Mini). Their firmware
+-- sends Windows shortcuts rather than keysyms, so each is bound by the chord it
+-- sends plus the plain keysym other keyboards use. mainMod is ALT, so these
+-- SUPER chords don't clash with anything. Easy-Switch, backlight and backlight
+-- effect are handled by the keyboard itself; Dictation (SUPER + H) is unbound.
+local emoji = "quickshell ipc -c default call settings openEmoji"
+hl.bind("SUPER + CTRL + ALT + SHIFT + space", hl.dsp.exec_cmd(emoji))
+hl.bind("SUPER + period", hl.dsp.exec_cmd(emoji))
+hl.bind("XF86EmojiPicker", hl.dsp.exec_cmd(emoji))
+
+local screenshot = "hyprshot -m region"
+hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd(screenshot))
+hl.bind("Print", hl.dsp.exec_cmd(screenshot))
+
+-- Mic mute sends a bare F13
+hl.bind("F13", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true })
+
+local search = "quickshell ipc -c default call settings openSearch"
+hl.bind("SUPER + S", hl.dsp.exec_cmd(search))
+hl.bind("XF86Search", hl.dsp.exec_cmd(search))
+
+-- Fn + Del
+local lock = "quickshell ipc -c default call lock lock"
+hl.bind("SUPER + L", hl.dsp.exec_cmd(lock))
+hl.bind("XF86ScreenSaver", hl.dsp.exec_cmd(lock))
+
 -- Cursor zoom controls
 local ZOOM_STEP = 0.25
 local MAX_ZOOM = 3.0

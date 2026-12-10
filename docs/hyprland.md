@@ -49,6 +49,8 @@ Programs started on login:
 | `hypridle` | Idle/sleep management |
 | `awww-daemon` | Wallpaper transition daemon |
 | `wl-paste --watch cliphist store` | Clipboard history collection |
+| `wayvnc 127.0.0.1 5900` | VNC server, localhost only (see [Remote Access](remote-access.html)) |
+| `sunshine ~/.config/hypr/sunshine.conf` | Moonlight streaming host (see [Remote Access](remote-access.html)) |
 
 ### Appearance
 
@@ -103,6 +105,20 @@ end
 ### Multimedia Keys
 
 Volume, brightness, mic, and media playback keys all work out of the box. Media keys use `wpctl` for volume and `playerctl` for playback.
+
+### Logitech MX Special Keys
+
+Logitech's MX keyboards (MX Mechanical Mini, MX Keys S/Mini) send Windows shortcuts for their special keys instead of keysyms. `keybindings.lua` binds each chord, plus the keysym other keyboards send for the same function:
+
+| Key | Sends | Action |
+|-----|-------|--------|
+| Emoji (F7) | `Super + Ctrl + Alt + Shift + Space` (also `Super + .`, `XF86EmojiPicker`) | Emoji picker |
+| Screenshot (F8) | `Super + Shift + S` (also `Print`) | `hyprshot -m region` |
+| Mic mute (F9) | `F13` (also `XF86AudioMicMute`) | Toggle the default source's mute |
+| Search (F10) | `Super + S` (also `XF86Search`) | Search |
+| Lock (Fn + Del) | `Super + L` (also `XF86ScreenSaver`) | Lock screen |
+
+Play/pause, mute and volume are normal media keys. Easy-Switch (F1–F3), backlight (F4/F5) and the backlight effect (Fn + Vol−) are handled by the keyboard and send nothing. Dictation (F6, `Super + H`) is unbound. Because `mainMod` is Alt, the Super chords don't clash with other binds, and typing them by hand does the same thing.
 
 ---
 

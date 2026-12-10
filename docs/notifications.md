@@ -26,13 +26,13 @@ Hover the workspace pill to open the notification popup, which shows the 5 most 
 - A colored left-border strip (blue / dim / red by urgency)
 - App name
 - Summary
-- An `×` dismiss button
+- A copy button (copies the summary and body with `wl-copy`) and an `×` dismiss button
 
 **Clear all** at the bottom dismisses all entries with a staggered slide-out animation (50ms delay between items).
 
 ### Notification History
 
-Full history is accessible in **Settings → Notifications**. Entries can be dismissed individually or all at once.
+Full history is accessible in **Settings → Notifications**. Entries can be copied (copy button or `Ctrl+C` on the selected entry), dismissed individually (`×` or Enter) or all at once.
 
 ### Conflict with dunst
 

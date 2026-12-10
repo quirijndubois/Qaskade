@@ -95,11 +95,18 @@ BarText {
                  : Theme.subtext
         }
         Label {
-            anchors { left: cDot.right; leftMargin: 8; right: cStatus.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            anchors { left: cDot.right; leftMargin: 8; right: cUsage.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
             text: cRow.c.service || cRow.c.name
             color: cRow.isRunning ? Theme.text : Theme.subtext
             font.pixelSize: Theme.textSm
             elide: Text.ElideRight
+        }
+        Label {
+            id: cUsage
+            anchors { right: cStatus.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+            text: cRow.isRunning ? DockerStatus.usageText([cRow.c]) : ""
+            color: Theme.subtext
+            font.pixelSize: Theme.textXs
         }
         Label {
             id: cStatus
@@ -182,12 +189,19 @@ BarText {
                                     color: root.stateColor(stack.running, stack.total, DockerStatus.unhealthy(stack.s))
                                 }
                                 Label {
-                                    anchors { left: dot.right; leftMargin: 10; right: count.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                    anchors { left: dot.right; leftMargin: 10; right: usage.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
                                     text: stack.s.name
                                     color: stack.running > 0 ? Theme.text : Theme.subtext
                                     font.pixelSize: Theme.textSm
                                     font.weight: Font.Medium
                                     elide: Text.ElideRight
+                                }
+                                Label {
+                                    id: usage
+                                    anchors { right: count.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                    text: DockerStatus.usageText(stack.s.containers)
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.textXs
                                 }
                                 Label {
                                     id: count

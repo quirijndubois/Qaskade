@@ -37,7 +37,15 @@ IpcHandler { target: "settings"
     function open()      { root.settingsOpen = true }
     function openApps()  { root.requestedPage = "apps"; root.settingsOpen = true }
     function openBluetooth() { settingsWindow.navigate("bluetooth"); root.settingsOpen = true }
+    function openVpn()   { settingsWindow.navigate("vpn"); root.settingsOpen = true }
     function close()     { root.settingsOpen = false }
+}
+
+IpcHandler { target: "vpn"
+    // Proton VPN: connect to the fastest server, disconnect, or whichever applies
+    function toggle(): void
+    function connect(): void
+    function disconnect(): void
 }
 
 IpcHandler { target: "lock"

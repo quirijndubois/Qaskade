@@ -38,17 +38,17 @@ Row {
     }
     Loader {
         active: Theme.showCpu === root.pos
-        visible: active
+        visible: active && (!Theme.busyOnlyCpu || (item !== null && item.busy))
         sourceComponent: CpuModule { screen: root.screen }
     }
     Loader {
         active: Theme.showMemory === root.pos
-        visible: active
+        visible: active && (!Theme.busyOnlyMemory || (item !== null && item.busy))
         sourceComponent: MemoryModule { screen: root.screen }
     }
     Loader {
         active: Theme.showGpu === root.pos
-        visible: active
+        visible: active && (!Theme.busyOnlyGpu || (item !== null && item.busy))
         sourceComponent: GpuModule { screen: root.screen }
     }
     Loader {
@@ -65,6 +65,11 @@ Row {
         active: Theme.showClaude === root.pos
         visible: active
         sourceComponent: ClaudeModule { screen: root.screen }
+    }
+    Loader {
+        active: Theme.showVpn === root.pos
+        visible: active
+        sourceComponent: VpnModule { screen: root.screen }
     }
     InhibitModule {
         visible: Theme.showInhibit === root.pos

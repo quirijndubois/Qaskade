@@ -37,6 +37,9 @@ title: Requirements
 - [wl-clipboard](https://github.com/bugaevc/wl-clipboard) - Clipboard management
 - [cliphist](https://github.com/sentriz/cliphist) - Clipboard history
 - [pywalfox](https://github.com/Frewacom/pywalfox) - Firefox color sync
+- `libpulse` (`pactl`) and `jq` - restoring the audio profile of Bluetooth headphones that reconnect with it off (see [Bar Modules](bar-modules.html))
+- `proton-vpn-cli` (`protonvpn`) - the Proton VPN page and bar module (see [Bar Modules](bar-modules.html))
+- [wayvnc](https://github.com/any1/wayvnc) and [Sunshine](https://github.com/LizardByte/Sunshine) - remote desktop (see [Remote Access](remote-access.html))
 - adw-gtk3 (`adw-gtk-theme`) - live GTK 3 recoloring (see [Theme Engine](theme-engine.html))
 
 ---

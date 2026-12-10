@@ -155,7 +155,7 @@ Item {
                             id: notifItemCol
                             anchors {
                                 left: parent.left; leftMargin: 12
-                                right: popupDismiss.left; rightMargin: 8
+                                right: popupCopy.left; rightMargin: 8
                                 verticalCenter: parent.verticalCenter
                             }
                             spacing: 2
@@ -194,6 +194,16 @@ Item {
                                 elide: Text.ElideRight
                                 textFormat: Text.PlainText
                             }
+                        }
+
+                        Icon {
+                            id: popupCopy
+                            anchors { right: popupDismiss.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                            name: "copy"
+                            size: 14
+                            color: copyHover.hovered ? Theme.text : Theme.subtext
+                            HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: Notifications.copy(popupNotifItem.modelData) }
                         }
 
                         Icon {

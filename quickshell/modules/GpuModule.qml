@@ -13,6 +13,10 @@ BarText {
     caption: "GPU"
     text: gpuUsage + "%"
     color: gpuUsage > 80 ? Theme.red : Theme.text
+    // Above the red threshold, held until usage drops 10 points below it
+    // so a "busy only" module doesn't flicker in and out
+    property bool busy: false
+    onGpuUsageChanged: busy = gpuUsage > 80 || (busy && gpuUsage > 70)
     moduleId: "gpu"
     modulePopup: popup
 
