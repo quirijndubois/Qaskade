@@ -2,3 +2,6 @@ LockScreen 1.0 LockScreen.qml
 SettingsWindow 1.0 SettingsWindow.qml
 WallpaperPicker 1.0 WallpaperPicker.qml
 IdleWarning 1.0 IdleWarning.qml
+OnScreenKeyboard 1.0 OnScreenKeyboard.qml
+ControllerGuide 1.0 ControllerGuide.qml
+ControllerUnlock 1.0 ControllerUnlock.qml

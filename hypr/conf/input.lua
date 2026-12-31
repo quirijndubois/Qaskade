@@ -34,6 +34,19 @@ hl.config({
 	},
 })
 
+-- PlayStation controller touchpads get their own pointer speed (-1 to 1), as
+-- the one from Settings is tuned for the mouse. Names differ by model and by
+-- Bluetooth or USB.
+for _, name in ipairs({
+	"wireless-controller-touchpad",
+	"sony-computer-entertainment-wireless-controller-touchpad",
+	"sony-interactive-entertainment-wireless-controller-touchpad",
+	"dualsense-wireless-controller-touchpad",
+	"sony-interactive-entertainment-dualsense-wireless-controller-touchpad",
+}) do
+	hl.device({ name = name, sensitivity = -0.2 })
+end
+
 hl.gesture({
 	fingers = 3,
 	direction = "horizontal",

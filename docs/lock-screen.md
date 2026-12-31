@@ -32,6 +32,10 @@ Hypridle also locks automatically after 1000 seconds of inactivity (configurable
 - `Backspace` removes last character; `Ctrl+Backspace` clears all; `Escape` clears all and closes the power menu
 - `Enter` submits
 
+### With a Controller
+
+Set the buttons under **Settings → Controller → Unlock with the controller** (there while one is connected): 6 to 16 of them, one after the other, then once more to confirm. On the lock screen they're checked as soon as the last one is pressed; a dot per button shows how far you are. PS / Xbox or 4 seconds of nothing starts over. After 5 wrong tries only the password works, until the next time it's locked. The first button also turns the screens back on.
+
 ---
 
 ## Internals
@@ -41,6 +45,8 @@ Hypridle also locks automatically after 1000 seconds of inactivity (configurable
 ### Wayland Session Lock
 
 Lock is implemented with Quickshell's `WlSessionLock` / `WlSessionLockSurface`, which uses the `ext-session-lock-v1` Wayland protocol. When `wlLock.locked = true`, the compositor hands exclusive input and rendering to the lock surface until `wlLock.locked = false`.
+
+`_engage()` and `_release()` are the only places that change it. They also keep `engaged` and send `lockReleased`, since `WlSessionLock` doesn't reliably signal that it unlocked (the shell then thought it was still locked and ignored controllers).
 
 ### Authentication
 
@@ -55,6 +61,8 @@ authProc.command = [
 ```
 
 The password is piped to stdin. Exit code 0 = success, non-zero = failure.
+
+The controller's buttons don't go through PAM. `Controllers.lockOpen` makes `gamepad.py` report buttons only (as for the controller guide, so games don't get them either), `LockScreen` collects them and has the script `check` them against a salted scrypt hash in `~/.config/quickshell/controller-unlock` (mode 600). The tries are counted in `LockScreen` (`comboFails`). Delete the file to remove the combination.
 
 Username is resolved at startup by running `id -un` in a `Process`.
 

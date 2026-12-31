@@ -19,13 +19,60 @@ Item {
     readonly property string snapshotDir: Quickshell.env("XDG_RUNTIME_DIR") + "/qaskade-lock"
     signal lockReleased()
 
+    // ── Unlocking with the controller ─────────────────────────
+    // The buttons set under Settings → Controller, checked as soon as there are
+    // as many as there should be. Only their number is shown.
+    property var comboEntered: []
+    property bool comboChecking: false
+    property int comboFails: 0
+    readonly property int comboTries: 5     // then only the password works
+    readonly property bool comboReady: engaged && Controllers.pads.length > 0 && Controllers.comboLength > 0
+    signal comboAccepted()
+    signal comboRefused()
+
+    // A few buttons and then nothing: start over
+    Timer { id: comboTimer; interval: 4000; onTriggered: root._comboReset() }
+    function _comboReset() {
+        comboTimer.stop()
+        comboEntered = []
+        comboChecking = false
+    }
+
+    Connections {
+        target: Controllers
+        enabled: root.engaged
+        function onButtonDown(name) {
+            // Hyprland doesn't see a controller as activity, so press a key that
+            // does nothing: it turns the screens back on if they were off
+            if (root.comboEntered.length === 0) Controllers.typeKey("KEY_LEFTSHIFT", [])
+            if (name === "ps") { root._comboReset(); return }
+            if (!root.comboReady || root.comboChecking || root.comboFails >= root.comboTries) return
+            if (!Controllers.comboButtons.includes(name)) return
+            root.comboEntered = root.comboEntered.concat([name])
+            comboTimer.restart()
+            if (root.comboEntered.length < Controllers.comboLength) return
+            root.comboChecking = true
+            Controllers.checkCombo(root.comboEntered)
+        }
+        function onComboChecked(right) {
+            if (!root.comboChecking) return
+            root._comboReset()
+            if (right) {
+                root.comboAccepted()
+            } else {
+                root.comboFails++
+                root.comboRefused()
+            }
+        }
+    }
+
     function lock(notchMap) {
-        if (wlLock.locked || _capturing) return
+        if (engaged || _capturing) return
         wallpaperProc.running = false
         wallpaperProc.running = true
         root.notches = notchMap
         if (!notchMap) {
-            wlLock.locked = true
+            _engage()
             return
         }
         _capturing = true
@@ -36,6 +83,25 @@ Item {
         snapshotProc.running = true
     }
 
+    // Whether it's locked, kept here: WlSessionLock doesn't reliably say when it
+    // unlocks, and the shell ignores controllers for as long as it's locked.
+    property bool engaged: false
+    function _engage() {
+        _comboReset()
+        comboFails = 0
+        engaged = true
+        wlLock.locked = true
+    }
+    function _release() {
+        if (!engaged) return
+        engaged = false
+        _comboReset()
+        // Before unlocking, which takes the surface that called this with it
+        snapshotCleanupProc.running = true
+        lockReleased()
+        wlLock.locked = false
+    }
+
     // A session lock surface can't be transparent (the compositor stops drawing
     // the desktop), so each screen is captured first and shown behind the reveal.
     // Locking goes ahead even if grim fails; those screens just skip the reveal.
@@ -43,7 +109,7 @@ Item {
         id: snapshotProc
         onExited: {
             root._capturing = false
-            wlLock.locked = true
+            root._engage()
         }
     }
 
@@ -68,11 +134,6 @@ Item {
 
     WlSessionLock {
         id: wlLock
-        onLockedChanged: {
-            if (locked) return
-            snapshotCleanupProc.running = true
-            root.lockReleased()
-        }
 
         surface: Component {
             WlSessionLockSurface {
@@ -133,6 +194,18 @@ Item {
                     interval: 1000; running: true; repeat: true
                     onTriggered: surface.now = new Date()
                 }
+
+                property bool comboFailed: false
+                Connections {
+                    target: root
+                    function onComboAccepted() { exitAnim.start() }
+                    function onComboRefused() {
+                        surface.comboFailed = true
+                        comboFailTimer.restart()
+                        shakeAnim.restart()
+                    }
+                }
+                Timer { id: comboFailTimer; interval: 1600; onTriggered: surface.comboFailed = false }
 
                 Timer { id: failTimer; interval: 1600; onTriggered: surface.authFailed = false }
 
@@ -349,7 +422,7 @@ Item {
                                 duration: surface.animated ? 460 : 0
                                 easing.type: Easing.BezierSpline; easing.bezierCurve: [0.40, 0.00, 0.20, 1.00, 1.0, 1.0]
                             }
-                            ScriptAction { script: wlLock.locked = false }
+                            ScriptAction { script: root._release() }
                         }
 
                         // ── Clock ──────────────────────────────────────────
@@ -454,6 +527,43 @@ Item {
                                                 Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                                             }
                                         }
+                                    }
+                                }
+                            }
+
+                            // Controller: a dot per button to press
+                            Row {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                visible: root.comboReady
+                                height: 20
+                                spacing: 9
+                                transform: Translate { x: surface.pwBoxShiftX }
+                                readonly property bool usedUp: root.comboFails >= root.comboTries
+
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "gamepad"
+                                    size: 17
+                                    color: surface.comboFailed ? Theme.red : Theme.alpha(Theme.text, 0.55)
+                                }
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: parent.usedUp
+                                    text: "Too many tries, use your password"
+                                    color: Theme.alpha(Theme.text, 0.55)
+                                    font.pixelSize: Theme.textSm
+                                }
+                                Repeater {
+                                    model: parent.usedUp ? 0 : Controllers.comboLength
+                                    Rectangle {
+                                        required property int index
+                                        readonly property bool filled: index < root.comboEntered.length
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 7; height: 7; radius: 3.5
+                                        color: surface.comboFailed ? Theme.red : filled ? Theme.text : Theme.alpha(Theme.text, 0.22)
+                                        scale: filled ? 1.25 : 1
+                                        Behavior on color { ColorAnimation { duration: 80 } }
+                                        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
                                     }
                                 }
                             }

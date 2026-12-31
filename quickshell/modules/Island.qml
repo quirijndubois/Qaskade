@@ -53,7 +53,7 @@ Item {
         }
         const grow = to > from
         anim.easing.type = grow ? Easing.OutBack : Easing.OutQuint
-        anim.duration = grow ? 420 : 340
+        anim.duration = grow ? 240 : 200
         anim.from = from
         anim.to = to
         anim.start()

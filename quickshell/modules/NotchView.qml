@@ -12,8 +12,8 @@ Item {
     enabled: current
     Behavior on opacity {
         NumberAnimation {
-            duration: current ? (instant ? 90 : 260) : 120
-            easing.type: current && !instant ? Easing.InCubic : Easing.OutCubic
+            duration: current ? (instant ? 90 : 150) : 80
+            easing.type: Easing.OutCubic
         }
     }
 }

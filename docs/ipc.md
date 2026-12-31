@@ -41,6 +41,14 @@ IpcHandler { target: "settings"
     function close()     { root.settingsOpen = false }
 }
 
+IpcHandler { target: "keyboard"
+    // The on-screen keyboard
+    function toggle()
+    function open()
+    function close()
+    function openForSteam()   // called by hypr/conf/rules.lua instead of Steam's own
+}
+
 IpcHandler { target: "vpn"
     // Proton VPN: connect to the fastest server, disconnect, or whichever applies
     function toggle(): void

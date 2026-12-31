@@ -26,6 +26,13 @@ BarText {
         Quickshell.execDetached(["quickshell", "ipc", "-c", "default", "call", "settings", "openBluetooth"])
     }
 
+    function togglePower() {
+        // BlueZ won't power a blocked adapter; the script unblocks it first
+        if (adapter.state === BluetoothAdapterState.Blocked)
+            Quickshell.execDetached(["sh", Quickshell.env("HOME") + "/.config/quickshell/scripts/bt-unblock.sh"])
+        else adapter.enabled = !btEnabled
+    }
+
     function toggleDevice(d) {
         if (d.state === BluetoothDeviceState.Connecting || d.state === BluetoothDeviceState.Disconnecting) return
         if (d.connected) d.disconnect()
@@ -56,7 +63,7 @@ BarText {
                     visible: !!root.adapter
                     anchors.verticalCenter: parent.verticalCenter
                     checked: root.btEnabled
-                    onToggled: root.adapter.enabled = !root.btEnabled
+                    onToggled: root.togglePower()
                 }
             }
 
@@ -73,6 +80,7 @@ BarText {
                         required property var modelData
                         readonly property bool busy: modelData.state === BluetoothDeviceState.Connecting
                                                   || modelData.state === BluetoothDeviceState.Disconnecting
+                        readonly property int padBattery: Controllers.battery(modelData)
                         width: parent.width
                         height: 34
 
@@ -106,11 +114,13 @@ BarText {
                                 : LibrePods.matches(devRow.modelData) ? LibrePods.summary
                                 : devRow.modelData.connected && devRow.modelData.batteryAvailable
                                     ? Math.round(devRow.modelData.battery * 100) + "%"
+                                : devRow.padBattery >= 0 ? devRow.padBattery + "%"
                                 : devMouse.containsMouse ? (devRow.modelData.connected ? "Disconnect" : "Connect")
                                 : ""
                             color: devRow.busy ? Theme.subtext
                                  : LibrePods.matches(devRow.modelData) ? (LibrePods.lowest < 20 ? Theme.red : Theme.subtext)
                                  : devRow.modelData.batteryAvailable && devRow.modelData.battery < 0.2 ? Theme.red
+                                 : devRow.padBattery >= 0 && devRow.padBattery < 20 ? Theme.red
                                  : Theme.subtext
                             font.pixelSize: Theme.textSm
                         }

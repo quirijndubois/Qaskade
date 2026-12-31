@@ -68,6 +68,7 @@ DEPS=(
   "cmd|qs|quickshell|req|the shell itself"
   "cmd|kitty|kitty|req|terminal"
   "cmd|python3|python|req|app launcher, theme sync scripts"
+  "py|evdev|python-evdev|opt|game controllers: menu navigation, battery"
   "py|PIL|python-pillow|req|palette from wallpaper (picker, Alt+R)"
   "cmd|awww|awww|req|wallpapers"
   "cmd|awww-daemon|awww|req|wallpapers"
@@ -90,11 +91,11 @@ DEPS=(
   "path|/usr/lib/qt6/plugins/platformthemes/KDEPlasmaPlatformTheme6.so|plasma-integration|req|Qt/KDE apps follow the palette live"
   "path|/usr/lib/qt6/plugins/styles/breeze6.so|breeze|req|Qt widget style that follows the palette"
   "cmd|bluetoothctl|bluez-utils|opt|bluetooth page"
-  "path|/usr/share/themes/adw-gtk3*|adw-gtk-theme|opt|live GTK 3 recoloring"
   "path|/usr/share/sounds/freedesktop/stereo/audio-volume-change.oga|sound-theme-freedesktop|opt|volume change sound"
+  "path|/usr/share/themes/adw-gtk3*|adw-gtk-theme|opt|live GTK 3 recoloring"
   "font|Inter|inter-font|opt|preferred UI font"
-  "cmd|hyprpicker|hyprpicker|opt|color picker"
   "cmd|nautilus|nautilus|opt|file manager (Alt+E)"
+  "cmd|hyprpicker|hyprpicker|opt|color picker"
   "cmd|ffmpeg|ffmpeg|opt|wallpaper thumbnails"
   "cmd|inotifywait|inotify-tools|opt|./install.sh --watch"
   "cmd|zsh|zsh|opt|terminal opened at login"
@@ -276,13 +277,13 @@ bootstrap() {
     ok "set default cursor theme to Adwaita"
   fi
 
-  # GTK cursor + icon theme
   # Nautilus opens folders (xdg-open, "show in folder" from other apps)
   if command -v nautilus >/dev/null 2>&1 && command -v xdg-mime >/dev/null 2>&1 &&
      [ -z "$(xdg-mime query default inode/directory 2>/dev/null)" ]; then
     xdg-mime default org.gnome.Nautilus.desktop inode/directory && ok "default file manager set to Nautilus"
   fi
 
+  # GTK cursor + icon theme
   if command -v gsettings >/dev/null 2>&1; then
     local schema=org.gnome.desktop.interface
     if gsettings get "$schema" cursor-theme >/dev/null 2>&1; then

@@ -42,6 +42,7 @@ title: Features
 - **Wallpaper manager** - browse and apply images with smooth transitions (fade, slide, wipe, wave, grow), per-monitor
 - **App launcher** - browse `.desktop` entries with icons
 - **Bluetooth manager** - power, discovery and visibility toggles; scan for, pair, connect, disconnect and forget devices; battery levels
+- **Game controllers** - open and navigate the menu with a gamepad, an interactive overview of what every button does, see its battery level, and keep the screen on while playing
 - **WiFi manager** - scan networks, connect with password entry, disconnect, and forget saved networks
 - **Clipboard history** - browse and re-copy entries via `cliphist`; searchable from fuzzy finder
 - **System settings** - live configuration via `hyprctl` and persistent `user-settings.lua`
@@ -50,6 +51,7 @@ title: Features
 ## Lock Screen
 
 - **Wayland session lock** - password auth via `unix_chkpwd`. Lock with `Alt+Delete`.
+- **Unlock with a controller** - a series of buttons of your choice instead of the password
 - **Blurred wallpaper backdrop** - large clock, username and a rounded password field; power menu in the corner
 - **Typing animations** - each dot pops in; password box pulses on keystroke; wrong password triggers shake
 

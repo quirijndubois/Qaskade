@@ -46,6 +46,10 @@ title: Keybinds
 | `Alt + Shift + C` | Region screenshot |
 | `Alt + Delete` | Lock screen |
 
+## Game Controller
+
+Hold the PS / Xbox button with the d-pad to move focus, the left stick to move windows, L1 / R1 to switch workspaces. A short press on its own opens the menu. Settings → Controller shows and explains every button. See [Settings Overlay → Game Controllers](settings-overlay.html).
+
 ## Display
 
 | Key | Action |

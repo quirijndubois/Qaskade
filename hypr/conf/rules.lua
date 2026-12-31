@@ -4,6 +4,17 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 -- Keep the screen on while any window is fullscreen
 hl.window_rule({ match = { class = ".*" }, idle_inhibit = "fullscreen" })
 
+-- Steam's on-screen keyboard can only type into X11 apps, so Qaskade's opens in
+-- its place. Unseen and unfocused for the moment until it's closed.
+local steamKeyboard = "Steam Input On-screen Keyboard"
+hl.window_rule({ match = { class = "steam", title = steamKeyboard }, no_focus = true, no_anim = true, opacity = 0 })
+hl.on("window.open", function(w)
+	if w.class == "steam" and w.title == steamKeyboard then
+		hl.dispatch(hl.dsp.window.close({ window = w }))
+		hl.dispatch(hl.dsp.exec_cmd("quickshell ipc -c default call keyboard openForSteam"))
+	end
+end)
+
 -- Games open on the first empty workspace; normal apps open where you are.
 -- Every window of one game (launcher, splash, game) shares that workspace,
 -- grouped by the Steam game id or Wine prefix the process was started with.

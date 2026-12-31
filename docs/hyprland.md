@@ -88,6 +88,7 @@ The settings overlay needs no rule - it is part of the bar's layer surface, not 
 ### Input
 
 - **Mouse sensitivity** - `0.4` (adjustable live from Settings)
+- **PlayStation controller touchpad** - its own pointer speed, `-0.2` (in `input.lua`, not affected by the one in Settings)
 - **Natural scroll** - enabled on touchpad (mouse and touchpad adjustable separately from Settings)
 - **Scroll factor** - `0.4` on touchpad (mouse and touchpad adjustable separately from Settings)
 - **3-finger swipe** - horizontal swipe switches workspaces

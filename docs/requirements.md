@@ -33,11 +33,12 @@ title: Requirements
 - [Inter](https://rsms.me/inter/) - preferred UI font (falls back to Noto Sans or the system sans-serif)
 
 - `bluez-utils` - bluetooth page
+- `python-evdev` - game controllers (menu navigation, battery, keeping the screen on)
 - `sound-theme-freedesktop` - the sound played when the volume changes
 - `ffmpeg` - wallpaper thumbnails
 - `inotify-tools` - `./install.sh --watch`
-- [hyprpicker](https://github.com/hyprwm/hyprpicker) - Color picker
 - `nautilus` - file manager (`Alt + E`, and the default for opening folders)
+- [hyprpicker](https://github.com/hyprwm/hyprpicker) - Color picker
 - [wl-clipboard](https://github.com/bugaevc/wl-clipboard) - Clipboard management
 - [cliphist](https://github.com/sentriz/cliphist) - Clipboard history
 - [pywalfox](https://github.com/Frewacom/pywalfox) - Firefox color sync

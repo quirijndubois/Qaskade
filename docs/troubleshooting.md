@@ -146,7 +146,7 @@ title: Troubleshooting
    # scan on, pair <mac>, trust <mac>, connect <mac>
    ```
 
-4. If the power toggle says "Blocked by rfkill", run `rfkill unblock bluetooth`.
+4. If the power toggle says "Blocked by rfkill", just turn it on: that lifts the block too. If a notification says a hardware switch blocks it, use the switch or key on the machine.
 
 5. No battery level for headphones: PipeWire can only hand it to BlueZ with experimental features on. Set `Experimental = true` under `[General]` in `/etc/bluetooth/main.conf`, then `sudo systemctl restart bluetooth` and reconnect the device.
 

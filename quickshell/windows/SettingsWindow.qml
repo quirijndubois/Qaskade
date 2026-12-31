@@ -101,6 +101,7 @@ Item {
         // A "section" so keyboard navigation skips over it.
         const battery = LibrePods.matches(d) ? LibrePods.parts
                       : d.connected && d.batteryAvailable ? [{ label: "Battery", level: Math.round(d.battery * 100) }]
+                      : Controllers.battery(d) >= 0 ? [{ label: "Battery", level: Controllers.battery(d) }]
                       : []
         if (battery.length > 0) items.push({ type: "section", label: "Battery", battery })
         if (d.connected && root.btDetailSink) items.push({ type: "btd_output", label: "Use as audio output" })
@@ -114,12 +115,12 @@ Item {
         items.push({ type: "btd_forget", label: "Forget device" })
         return items
     }
-    property bool _btOwnsScan: false
 
     // Pages below another page. Back walks up through them, and opening one
     // straight from search or IPC puts its parents on the nav stack.
     readonly property var pageParents: ({ wifi: "connections", bluetooth: "connections", vpn: "connections", bt_device: "bluetooth", vpn_country: "vpn",
-                                          git: "developer", docker: "developer", claude: "developer", git_repos: "git" })
+                                          git: "developer", docker: "developer", claude: "developer", git_repos: "git",
+                                          controller: "system", controller_unlock: "system" })
     // Connections and Developer only lead to their sub-pages
     readonly property var hubChildren: ({ connections: ["wifi", "bluetooth", "vpn"], developer: ["git", "docker", "claude"] })
     readonly property bool isHubPage: page === "connections" || page === "developer"
@@ -278,6 +279,16 @@ Item {
         items.push({ type: "section", label: "Shell" })
         items.push({ type: "font_size", id: "font_size", label: "Bar text size" })
         items.push({ type: "vim_binds", id: "vim", label: "Vim keys", sub: "hjkl to navigate this menu" })
+        // Controllers: a section of their own while one is connected
+        const pad = Controllers.pads[0]
+        if (pad) {
+            items.push({ type: "section", label: "Controller" })
+            items.push({ type: "nav", id: "controller", label: "Buttons and shortcuts", page: "controller",
+                         sub: "See and try what everything does" + (pad.battery >= 0 ? " · " + pad.battery + "% battery" : "") })
+            items.push({ type: "nav", id: "controller_unlock", label: "Unlock with the controller", page: "controller_unlock",
+                         sub: Controllers.comboLength > 0 ? "On: " + Controllers.comboLength + " buttons" : "Press buttons on the lock screen instead of typing" })
+        }
+        items.push({ type: "gamepad_nav", id: "gamepad", label: "Controller navigation", sub: "Press PS or Xbox for this menu, or hold it with the d-pad to move focus" })
         return items
     }
 
@@ -958,6 +969,20 @@ Item {
         }
     }
 
+    // A controller button, as the key it stands for
+    function padKey(name) {
+        const send = key => keyNav.handleKey({ key, modifiers: 0, text: "", accepted: false })
+        if (name === "pageUp" || name === "pageDown") {
+            // Shoulder buttons: the next monitor, or a few rows at a time
+            if (page === "monitor_layout") send(Qt.Key_Tab)
+            else for (let i = 0; i < 6; i++) send(name === "pageUp" ? Qt.Key_Up : Qt.Key_Down)
+            return
+        }
+        const key = ({ up: Qt.Key_Up, down: Qt.Key_Down, left: Qt.Key_Left, right: Qt.Key_Right,
+                       accept: Qt.Key_Return, back: Qt.Key_Escape, top: Qt.Key_R, west: Qt.Key_R })[name]
+        if (key !== undefined) send(key)
+    }
+
     onOpenChanged: {
         if (open) {
             monitorName = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
@@ -1068,12 +1093,19 @@ Item {
     function btSetScanning(on) {
         if (!root.btAdapter) return
         root.btAdapter.discovering = on
-        root._btOwnsScan = on
     }
 
     on_BtPageActiveChanged: {
         if (_btPageActive && !btScanning) btSetScanning(true)
-        else if (!_btPageActive && _btOwnsScan) btSetScanning(false)
+        else if (!_btPageActive) btSetScanning(false)
+    }
+    // Searching takes radio time from everything connected, so never longer than
+    // needed: one left over from before a shell reload stops, and with a
+    // controller, which starts to lag, it's only a short one.
+    Timer {
+        running: root.btScanning && (!root._btPageActive || Controllers.pads.length > 0)
+        interval: root._btPageActive ? 12000 : 1000
+        onTriggered: root.btSetScanning(false)
     }
 
     function _connFirstRow() {
@@ -1101,6 +1133,8 @@ Item {
         if (d.pairing) { d.cancelPair(); return }
         if (!d.paired) {
             root.btPairingDev = d
+            // Without this BlueZ pairs but doesn't keep the key, and then refuses game controllers
+            root.btAdapter.pairable = true
             d.pair()
             return
         }
@@ -1261,9 +1295,17 @@ Item {
         }
     }
 
+    function btTogglePower() {
+        if (!root.btAdapter) return
+        // BlueZ won't power a blocked adapter; the script unblocks it first
+        if (root.btAdapter.state === BluetoothAdapterState.Blocked)
+            Quickshell.execDetached(["sh", Quickshell.env("HOME") + "/.config/quickshell/scripts/bt-unblock.sh"])
+        else root.btAdapter.enabled = !root.btEnabled
+    }
+
     function btActivateItem(item) {
         if (!item) return
-        if (item.type === "bt_power") { if (root.btAdapter) root.btAdapter.enabled = !root.btEnabled }
+        if (item.type === "bt_power") root.btTogglePower()
         else if (item.type === "bt_scan") root.btSetScanning(!root.btScanning)
         else if (item.type === "bt_discoverable") { if (root.btAdapter) root.btAdapter.discoverable = !root.btAdapter.discoverable }
         else if (item.type === "bt_device") root.btActivate(item.dev)
@@ -1282,6 +1324,7 @@ Item {
         onTriggered: {
             const d = root.btPairingDev
             root.btPairingDev = null
+            if (root.btAdapter) root.btAdapter.pairable = false
             if (!d) return
             if (d.paired) {
                 d.trusted = true
@@ -1738,6 +1781,7 @@ Item {
              : item.type === "natural_scroll" ? root.naturalScroll
              : item.type === "blur_toggle"    ? root.blurEnabled
              : item.type === "vim_binds"      ? Theme.vimBinds
+             : item.type === "gamepad_nav"    ? Theme.gamepadNav
              : item.type === "monitor_toggle" ? item.monitor.enabled
              : undefined
     }
@@ -1757,6 +1801,8 @@ Item {
             root._applySystem("hl.config({ decoration = { blur = { enabled = " + !on + " } } })", false)
         } else if (item.type === "vim_binds") {
             Theme.vimBinds = !on
+        } else if (item.type === "gamepad_nav") {
+            Theme.gamepadNav = !on
         } else if (item.type === "monitor_toggle") {
             root.setMonitorEnabled(item.monitor, !on)
         } else if (item.type === "scale" && item.monitor.enabled) {
@@ -1960,7 +2006,7 @@ Item {
 
         property real offset: root.page !== "main" ? 1.0 : 0.0
         Behavior on offset {
-            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
         }
 
         // Height the current page wants: its list's content below the list's
@@ -1996,16 +2042,16 @@ Item {
             }
         }
 
-        readonly property var level2Pages: ["palette", "bar", "layout", "monitor_layout",
+        readonly property var level2Pages: ["palette", "bar", "layout", "monitor_layout", "controller", "controller_unlock",
                                             "wifi", "bluetooth", "vpn", "git", "docker", "claude"]
         readonly property var level3Pages: ["bt_device", "vpn_country", "git_repos"]
         property real subOffset: level2Pages.indexOf(root.page) >= 0 || level3Pages.indexOf(root.page) >= 0 ? 1.0 : 0.0
         Behavior on subOffset {
-            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
         }
         property real sub2Offset: level3Pages.indexOf(root.page) >= 0 ? 1.0 : 0.0
         Behavior on sub2Offset {
-            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
         }
 
         readonly property bool searchActive: root.searchQuery !== "" || root.immediateSearch || (Theme.vimBinds && root.vimSearchMode)
@@ -2014,7 +2060,9 @@ Item {
             NumberAnimation { duration: 140; easing.type: Easing.InOutQuad }
         }
 
-        Keys.onPressed: event => {
+        Keys.onPressed: event => handleKey(event)
+
+        function handleKey(event) {
             const inSearch = root.immediateSearch || (Theme.vimBinds ? root.vimSearchMode : root.searchQuery !== "")
 
             // WiFi password mode — intercept all input
@@ -2071,6 +2119,26 @@ Item {
                       : event.key === Qt.Key_K ? Qt.Key_Up
                       : event.key === Qt.Key_L ? Qt.Key_Right
                       : event.key
+
+            // Tabs with left / right, buttons with up / down
+            if (root.page === "controller" && !inSearch) {
+                const step = key === Qt.Key_Left || key === Qt.Key_Up ? -1 : 1
+                if (key === Qt.Key_Left || key === Qt.Key_Right || key === Qt.Key_Tab) controllerGuide.setMode(controllerGuide.mode + step)
+                else if (key === Qt.Key_Up || key === Qt.Key_Down) controllerGuide.move(step)
+                if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Tab, Qt.Key_Up, Qt.Key_Down].includes(key)) {
+                    event.accepted = true
+                    return
+                }
+            }
+
+            if (root.page === "controller_unlock" && !inSearch) {
+                const start = key === Qt.Key_Return || key === Qt.Key_Enter
+                if (start && controllerUnlock.step === "idle") controllerUnlock.begin()
+                if (start || key === Qt.Key_Escape && controllerUnlock.stepBack()) {
+                    event.accepted = true
+                    return
+                }
+            }
 
             if (event.key === Qt.Key_Escape) {
                 if (inSearch) {
@@ -3302,7 +3370,8 @@ Item {
                                 Row {
                                     readonly property bool pods: LibrePods.matches(row.dev)
                                     readonly property int lowest: pods ? LibrePods.lowest
-                                                                : row.dev && row.dev.batteryAvailable ? Math.round(row.dev.battery * 100) : -1
+                                                                : row.dev && row.dev.batteryAvailable ? Math.round(row.dev.battery * 100)
+                                                                : Controllers.battery(row.dev)
                                     visible: lowest >= 0
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 4
@@ -3673,6 +3742,45 @@ Item {
                     color: Theme.subtext
                     font.pixelSize: Theme.textXs
                     elide: Text.ElideRight
+                }
+            }
+
+            // ── Controller ────────────────────────────────────
+            Item {
+                anchors.fill: parent
+                visible: root.activeSubPage === "controller"
+
+                PageHeader {
+                    id: controllerHeader
+                    title: "Controller"
+                    detail: {
+                        const p = Controllers.pads[0]
+                        return !p ? "Not connected" : p.name + (p.battery >= 0 ? " · " + p.battery + "%" + (p.charging ? ", charging" : "") : "")
+                    }
+                    onBackClicked: keyNav.goBack()
+                }
+                ControllerGuide {
+                    id: controllerGuide
+                    anchors { left: parent.left; right: parent.right; top: controllerHeader.bottom; bottom: parent.bottom }
+                    active: root.open && root.page === "controller" && !Controllers.lockOpen
+                    onBackRequested: keyNav.goBack()
+                }
+            }
+            Item {
+                anchors.fill: parent
+                visible: root.activeSubPage === "controller_unlock"
+
+                PageHeader {
+                    id: unlockHeader
+                    title: "Unlock with the controller"
+                    detail: Controllers.pads.length === 0 ? "Not connected" : Controllers.comboLength > 0 ? "On" : "Off"
+                    onBackClicked: keyNav.goBack()
+                }
+                ControllerUnlock {
+                    id: controllerUnlock
+                    anchors { left: parent.left; right: parent.right; top: unlockHeader.bottom; bottom: parent.bottom }
+                    active: root.open && root.page === "controller_unlock" && !Controllers.lockOpen
+                    onBackRequested: keyNav.goBack()
                 }
             }
 

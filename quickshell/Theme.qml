@@ -32,6 +32,7 @@ Singleton {
     property bool busyOnlyGpu:      false
     property int  gapsOut:        10
     property bool vimBinds:     false
+    property bool gamepadNav:   true
 
     // ── Design tokens ─────────────────────────────────────────────
     // One sans-serif for all UI text; the first installed family wins.
@@ -118,6 +119,7 @@ Singleton {
         clipboard:          "\u{F0147}",
         copy:               "\u{F018F}",
         emoji:              "\u{F0C7A}",
+        smile:              "\u{F01F5}",
         cog:                "\u{F0493}",
         power:              "\u{F0425}",
         lock:               "\u{F033E}",
@@ -403,6 +405,8 @@ Singleton {
 
     onVimBindsChanged: saveToFile(saveVimBindsProc, "vim-binds", vimBinds ? "1" : "0")
 
+    onGamepadNavChanged: saveToFile(saveGamepadNavProc, "gamepad-nav", gamepadNav ? "1" : "0")
+
     // GTK 3/4, libadwaita and Qt/KDE colors are written by a script so the
     // logic stays readable; see scripts/sync-system-colors.py for what updates
     // live. Debounced: palette switches can arrive in quick bursts.
@@ -450,6 +454,7 @@ Singleton {
     Process { id: barModulesSaveProc }
     Process { id: saveBarFontSizeProc }
     Process { id: saveVimBindsProc }
+    Process { id: saveGamepadNavProc }
     Process { id: kittyThemeSaveProc }
     Process { id: firefoxThemeSaveProc }
     Process { id: systemColorSchemeProc }
@@ -512,6 +517,18 @@ Singleton {
             onStreamFinished: {
                 const saved = this.text.trim()
                 if (saved) root.vimBinds = saved === "1"
+            }
+        }
+    }
+
+    Process {
+        id: loadGamepadNavProc
+        command: ["sh", "-c", "cat $HOME/.config/quickshell/gamepad-nav 2>/dev/null"]
+        running: true
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const saved = this.text.trim()
+                if (saved) root.gamepadNav = saved === "1"
             }
         }
     }

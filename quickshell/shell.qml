@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Bluetooth
 import Quickshell.Wayland
+import Quickshell.Wayland._IdleInhibitor
 import Quickshell.Services.Notifications
 import QtQuick
 import "./components"
@@ -17,6 +18,13 @@ ShellRoot {
     property bool sessionLocked: false
     property bool barVisible: true
     property bool wallpaperPickerOpen: false
+    property bool keyboardOpen: false
+    property real keyboardToggled: 0
+    function toggleKeyboard() {
+        keyboardToggled = Date.now()
+        keyboardOpen = !keyboardOpen && !sessionLocked
+    }
+    onSessionLockedChanged: if (sessionLocked) keyboardOpen = false
 
     // Countdown before the screens go off: hypridle calls `idle warn <s>`
     // shortly before its timeout and `idle cancel` on any input.
@@ -50,6 +58,19 @@ ShellRoot {
         function openBluetooth() { settingsWindow.navigate("bluetooth"); root.settingsOpen = true }
         function openVpn()     { settingsWindow.navigate("vpn"); root.settingsOpen = true }
         function close()       { root.settingsOpen = false }
+    }
+
+    IpcHandler {
+        target: "keyboard"
+
+        function toggle()      { root.toggleKeyboard() }
+        function open()        { root.keyboardOpen = !root.sessionLocked }
+        function close()       { root.keyboardOpen = false }
+        // Steam tried to open its own (see rules.lua). It does on PS + square
+        // too, which has toggled ours already; that mustn't undo a close.
+        function openForSteam() {
+            if (Date.now() - root.keyboardToggled > 2000) root.keyboardOpen = !root.sessionLocked
+        }
     }
 
     IpcHandler {
@@ -150,6 +171,143 @@ ShellRoot {
     LockScreen {
         id: lockScreen
         onLockReleased: root.sessionLocked = false
+    }
+
+    // ── Controllers ───────────────────────────────────────────
+    // A press of the PS / Xbox button opens the menu, or closes what's open.
+    // Everything else goes to the open panel as the key it stands for.
+    Binding {
+        target: Controllers
+        property: "panelOpen"
+        value: Theme.gamepadNav && !root.sessionLocked && (root.settingsOpen || root.wallpaperPickerOpen)
+    }
+    Binding { target: Controllers; property: "keyboardOpen"; value: root.keyboardOpen }
+    Binding {
+        target: Controllers
+        property: "guideOpen"
+        value: root.settingsOpen && settingsWindow.page.startsWith("controller") && !root.sessionLocked
+    }
+    Binding { target: Controllers; property: "lockOpen"; value: root.sessionLocked && Controllers.comboLength > 0 }
+    Connections {
+        target: Controllers
+        enabled: Theme.gamepadNav && !root.sessionLocked
+        function onPressed(key, repeat) {
+            if (key === "guide") {
+                if (root.settingsOpen || root.wallpaperPickerOpen) {
+                    root.settingsOpen = false
+                    root.wallpaperPickerOpen = false
+                } else {
+                    root.settingsOpen = true
+                }
+            } else if (root.keyboardOpen) {
+                keyboard.padKey(key, repeat)
+            } else if (key === "volumeUp" || key === "volumeDown") {
+                const audio = OsdState.sink ? OsdState.sink.audio : null
+                if (audio) audio.volume = Math.max(0, Math.min(1, audio.volume + (key === "volumeUp" ? 0.05 : -0.05)))
+            } else if (key === "apps") {
+                settingsWindow.navigate("apps")
+                root.settingsOpen = true
+            } else if (root.settingsOpen) {
+                settingsWindow.padKey(key)
+            } else if (root.wallpaperPickerOpen) {
+                wallpaperPicker.padKey(key)
+            }
+        }
+        function onChord(key) {
+            if (key === "west" || key === "rightStick") {
+                root.toggleKeyboard()
+                return
+            }
+            if (key === "accept") {
+                settingsWindow.navigate("apps")
+                root.settingsOpen = true
+                return
+            }
+            const action = root.padChords[key]
+            if (!action) return
+            // An open panel holds the keyboard focus, so let go of that first
+            const wasOpen = root.settingsOpen || root.wallpaperPickerOpen
+            root.settingsOpen = false
+            root.wallpaperPickerOpen = false
+            chordTimer.action = action
+            if (wasOpen) chordTimer.restart()
+            else chordTimer.triggered()
+        }
+    }
+    // PS / Xbox + …, for getting around Hyprland (the keyboard has these in keybindings.lua)
+    readonly property var padChords: ({
+        up:    'hl.dsp.focus({ direction = "up" })',
+        down:  'hl.dsp.focus({ direction = "down" })',
+        left:  'hl.dsp.focus({ direction = "left" })',
+        right: 'hl.dsp.focus({ direction = "right" })',
+        stickUp:    'hl.dsp.window.move({ direction = "up" })',
+        stickDown:  'hl.dsp.window.move({ direction = "down" })',
+        stickLeft:  'hl.dsp.window.move({ direction = "left" })',
+        stickRight: 'hl.dsp.window.move({ direction = "right" })',
+        pageUp:     'hl.dsp.focus({ workspace = "r-1" })',
+        pageDown:   'hl.dsp.focus({ workspace = "r+1" })',
+        volumeDown: 'hl.dsp.window.move({ workspace = "r-1" })',
+        volumeUp:   'hl.dsp.window.move({ workspace = "r+1" })',
+        top:   'hl.dsp.window.fullscreen()',
+        leftStick:  'hl.dsp.window.float({ action = "toggle" })',
+        close: 'hl.dsp.window.close()'
+    })
+    Timer {
+        id: chordTimer
+        property string action
+        interval: 120
+        onTriggered: Quickshell.execDetached(["hyprctl", "dispatch", action])
+    }
+
+    // While the on-screen keyboard is open the focus stays on the window you're
+    // typing in, wherever the cursor goes or clicks, so you can type with the
+    // cursor too. Also runs at startup, in case the shell stopped with it open.
+    Process {
+        id: focusLock
+        property bool locked: false
+        command: ["hyprctl", "eval", locked
+            ? 'qaskadeFollowMouse = qaskadeFollowMouse or hl.get_config("input.follow_mouse"); hl.config({ input = { follow_mouse = 3 } })'
+            : 'if qaskadeFollowMouse then hl.config({ input = { follow_mouse = qaskadeFollowMouse } }); qaskadeFollowMouse = nil end']
+        running: true
+        // One at a time, or quickly opening and closing could end the wrong way round
+        function sync() {
+            if (running || locked === root.keyboardOpen) return
+            locked = root.keyboardOpen
+            running = true
+        }
+        onExited: Qt.callLater(sync)
+    }
+    onKeyboardOpenChanged: focusLock.sync()
+
+    // On-screen keyboard. The window covers the focused monitor so the keyboard can
+    // move around in it, but only the keyboard itself takes clicks. It never takes
+    // the focus, or it would be typing to itself.
+    PanelWindow {
+        id: keyboardWindow
+        visible: root.keyboardOpen || keyboard.shown > 0
+        mask: Region { item: keyboard.card }
+        screen: Quickshell.screens.find(s => Hyprland.focusedMonitor && s.name === Hyprland.focusedMonitor.name) ?? Quickshell.screens[0]
+        anchors { top: true; bottom: true; left: true; right: true }
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        WlrLayershell.namespace: "qaskade-keyboard"
+
+        OnScreenKeyboard {
+            id: keyboard
+            anchors.fill: parent
+            open: root.keyboardOpen
+            stickX: Theme.gamepadNav ? Controllers.stickX : 0
+            stickY: Theme.gamepadNav ? Controllers.stickY : 0
+            onCloseRequested: root.keyboardOpen = false
+            // Picking one copies it
+            onEmojiRequested: {
+                root.keyboardOpen = false
+                settingsWindow.navigate("emoji")
+                root.settingsOpen = true
+            }
+        }
     }
 
     // Warns once when a connected Bluetooth device drops to 15% battery.
@@ -283,13 +441,19 @@ ShellRoot {
 
                 // ── Over fullscreen apps ──────────────────────────────
                 // A fullscreen window covers the Top layer, so while the OSD,
-                // settings or wallpaper picker shows on a monitor with one, the
-                // bar moves to the Overlay layer. Only the center notch shows
-                // there: it drops in from above the screen edge at full size
-                // and slides back up when done. Maximized windows don't count;
-                // they leave the bar visible anyway.
-                readonly property bool fullscreenHere: !!hyprMonitor && Hyprland.toplevels.values.some(t =>
-                    t.wayland && t.wayland.fullscreen && t.monitor === hyprMonitor && t.workspace && t.workspace.active)
+                // settings or wallpaper picker shows, the bar moves to the
+                // Overlay layer. On a monitor with a fullscreen window only the
+                // center notch shows there: it drops in from above the screen
+                // edge at full size and slides back up when done. Maximized
+                // windows don't count; they leave the bar visible anyway.
+                readonly property bool fullscreenHere: {
+                    if (!hyprMonitor) return false
+                    const here = Hyprland.toplevels.values.filter(t => t.wayland && t.monitor === hyprMonitor && t.workspace && t.workspace.active)
+                    if (here.some(t => t.wayland.fullscreen)) return true
+                    // Hyprland's own word, for a window without a usable handle
+                    const ws = hyprMonitor.activeWorkspace
+                    return !!ws && ws.hasFullscreen && !here.some(t => t.wayland.maximized)
+                }
                 function isOverlayMode(m) { return m === "osd" || m === "settings" || m === "wallpaper" }
                 readonly property bool fsOverlay: fullscreenHere && isOverlayMode(centerMode)
                 // The overlay mode to keep showing while the notch slides away
@@ -297,13 +461,15 @@ ShellRoot {
                 property string lastOverlayMode: ""
                 onCenterModeChanged: if (isOverlayMode(centerMode)) lastOverlayMode = centerMode
                 property bool overlayLayer: false
-                onFsOverlayChanged: {
-                    if (fsOverlay) {
+                // Not only when a fullscreen window is seen: then it's always on top
+                readonly property bool wantsOverlay: isOverlayMode(centerMode)
+                onWantsOverlayChanged: {
+                    if (wantsOverlay) {
                         overlayDropTimer.stop()
                         heldMode = ""
                         overlayLayer = true
-                    } else if (overlayLayer) {
-                        heldMode = lastOverlayMode
+                    } else {
+                        if (fullscreenHere) heldMode = lastOverlayMode
                         overlayDropTimer.restart()
                     }
                 }
@@ -326,12 +492,19 @@ ShellRoot {
                 }
                 Timer { id: grabTimer; interval: 80; onTriggered: panel.grabReady = true }
                 HyprlandFocusGrab {
-                    windows: [panel]
+                    // Clicking the on-screen keyboard is no reason to close either
+                    windows: root.keyboardOpen ? [panel, keyboardWindow] : [panel]
                     active: panel.panelMode !== "" && panel.grabReady
                     onCleared: {
                         root.settingsOpen = false
                         root.wallpaperPickerOpen = false
                     }
+                }
+
+                // Playing with a controller keeps the screen on
+                IdleInhibitor {
+                    window: panel
+                    enabled: Controllers.inUse && !root.sessionLocked
                 }
 
                 // Move the shared panels into this monitor's notch while it hosts.
@@ -421,7 +594,7 @@ ShellRoot {
                         Behavior on hideP {
                             enabled: panel.fullscreenHere
                             NumberAnimation {
-                                duration: centerIsland.fsHidden ? 240 : 320
+                                duration: centerIsland.fsHidden ? 160 : 200
                                 easing.type: centerIsland.fsHidden ? Easing.InCubic : Easing.OutCubic
                             }
                         }

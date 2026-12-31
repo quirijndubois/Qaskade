@@ -34,6 +34,60 @@ Enable **Vim keys** under Settings → Settings → Shell to switch to a modal n
 
 The setting is persisted to `~/.config/quickshell/vim-binds`.
 
+#### Game Controllers
+
+PlayStation, Xbox and most other controllers work in the overlay and the wallpaper picker, over Bluetooth or USB:
+
+| Button | Action |
+|---|---|
+| Press PS / Xbox | Open the menu, or close it |
+| D-pad / left stick | Move; hold to repeat |
+| ✕ / A | Select |
+| ○ / B | Back, or close from the main menu |
+| □ △ / X Y | Same as `R`: rescan, refresh, random wallpaper |
+| L1 / R1 | Several rows up / down (previous / next category in the wallpaper picker) |
+| L2 / R2 | Volume down / up |
+| Options / Menu | App launcher |
+
+Hold PS / Xbox and press something else to get around Hyprland, with or without a panel open:
+
+| PS / Xbox + | Action |
+|---|---|
+| D-pad | Focus the window in that direction |
+| Left stick | Move the window in that direction |
+| L1 / R1 | Previous / next workspace |
+| L2 / R2 | Take the window to the previous / next workspace |
+| ✕ / A | App launcher |
+| □ / X, or R3 | On-screen keyboard |
+| △ / Y | Fullscreen |
+| L3 | Float |
+| ○ / B, held for 0.6 s | Close the window |
+
+Qaskade's keyboard replaces Steam's, which can only type into X11 apps: `rules.lua` closes that window as it opens and opens Qaskade's instead. Only the one Steam draws inside a game with its overlay stays. Steam has more combinations with the PS / Xbox button while it runs (△ / Y turns the controller off, L1 / R1 click, R2 takes a screenshot, …); unbind them under Steam → Settings → Controller → Guide button chord layout if both react.
+
+The on-screen keyboard stays on top of everything, fullscreen apps included, and types into whatever has the focus: any app, or the overlay's own search and password fields.
+
+| Button | On the keyboard |
+|---|---|
+| D-pad / left stick, ✕ / A | Move and type (hold to repeat); the mouse works too |
+| □ / X, △ / Y | Backspace, space |
+| L1 / R1 | Cursor left / right |
+| L2 | Shift for one key, again for caps lock, again for off |
+| L3 | Letters → numbers → Fn |
+| R2 or Options / Menu | Enter |
+| Right stick | Move the keyboard around the screen |
+| ○ / B | Close |
+
+While it's open the focus stays on the window you were in, wherever you move or click the cursor, so you can type by clicking the keys. To type somewhere else, move the focus with PS / Xbox and the d-pad, or close the keyboard first.
+
+It opens with the letters; **123** has the numbers and symbols (**#+=** the rest of them) and **Fn** has F1–F12, Esc, Tab, the arrows and Ctrl, Alt and Super, so shortcuts and Hyprland's keybinds work. A modifier counts for the next key, also on another page (the Fn key shows it); press it twice to lock it. The emoji key opens the emoji page (paste what you pick), and **Up** / **Down** sends the keyboard to the other end of the screen. There are no accented letters, as the US layout has none. `qs ipc call keyboard toggle` opens it without a controller. It needs write access to `/dev/uinput`, which the udev rules of Steam or Sunshine give. Turn it off with **Controller navigation** under Settings → Settings → Shell (persisted to `~/.config/quickshell/gamepad-nav`). Needs `python-evdev`.
+
+**Settings → Controller → Buttons and shortcuts**, there while a controller is connected, shows what every button does with PS / Xbox held, in the menu and on the keyboard. The drawing follows your controller: press or hover something to have it explained. Nothing you press there happens for real, except ○ / B (back) and L1 / R1 (switch tabs). With a keyboard: ← → for the tabs, ↑ ↓ for the buttons.
+
+**Unlock with the controller**, below it, sets a series of buttons that unlocks the [lock screen](lock-screen.html).
+
+While a panel or the keyboard is open, or PS / Xbox is held, other apps don't get the controller's input, games using Steam Input included. Steam itself still does, and so do games that read the controller directly (hidraw); start such a game with `SDL_JOYSTICK_HIDAPI=0` to stop that.
+
 ### Pages
 
 | Page | Access | Contents |
@@ -76,6 +130,14 @@ The setting is persisted to `~/.config/quickshell/vim-binds`.
 `SettingsWindow` is a plain `Item`, not a window. `shell.qml` creates one instance and, when it opens, records the focused monitor as `hostMonitor`. A `Binding` reparents the item into that monitor's center notch, which grows around it (see [Bar → Expanding notch](bar.html)). The overlay is 560 px wide, and its height follows the current page: `keyNav.pageHeight` takes the page's list position plus its `contentHeight` (and the hint line on the Wi-Fi, Bluetooth, Git and Docker pages), clamped between `minHeight` (220) and `maxHeight` (480). Longer lists scroll inside the 480 px. The notch animates between heights as you change pages or search results come in.
 
 While a panel is open, the bar's `PanelWindow` takes exclusive keyboard focus (`WlrLayershell.keyboardFocus`), and a `HyprlandFocusGrab` closes it when you click anywhere outside. An 80ms timer delays the grab to avoid input race conditions.
+
+### Controllers
+
+`scripts/gamepad.py` reads every gamepad's evdev device, grabs them and Steam's virtual pads while the shell is being used (`Shield`; on letting go it replays what changed, so games don't see buttons stuck), and prints JSON lines for the `Controllers` singleton, which tells it over stdin whether a panel is open. `shell.qml` handles the menu button, app launcher, volume and the chords (`padChords`, run with `hyprctl dispatch`), and passes the rest to `padKey()` of the open panel, which calls the same `handleKey()` as the keyboard. The on-screen keyboard (`windows/OnScreenKeyboard.qml`) sends its keys back through `Controllers.typeKey()`, and the script types them with a virtual uinput keyboard; its layer-shell window covers the screen, lets clicks through around the keyboard, and takes no keyboard focus. `focusLock` in `shell.qml` sets Hyprland's `follow_mouse` to 3 (the cursor never changes the focus) while it's open and puts the old value back after. `Controllers.inUse` stays true for a minute after the last input and holds an `IdleInhibitor`, because Hyprland doesn't count a controller as activity.
+
+The timings are at the top of `gamepad.py` (`GUIDE_PRESS`, `REPEAT_DELAY`, `REPEAT_EVERY`). Its loop must never wait for anything: every button waits along. Searching for Bluetooth devices makes a wireless controller lag, so with one connected the Bluetooth page stops searching after 12 seconds.
+
+`windows/ControllerGuide.qml` is the interactive overview. While its page is open (`Controllers.guideOpen`, `open 3`) `gamepad.py` sends no keys or chords, only which buttons are held and where the sticks are (`Controllers.held`, `leftStick`, `rightStick`, `buttonDown`). Its texts are written out in `modes`: change them along with `padChords`, `padKey` or `BUTTONS`.
 
 ### Page System
 

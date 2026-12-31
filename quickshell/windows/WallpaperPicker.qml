@@ -118,6 +118,14 @@ Item {
         }
     }
 
+    // A controller button, as the key it stands for
+    function padKey(name) {
+        const key = ({ up: Qt.Key_Up, down: Qt.Key_Down, left: Qt.Key_Left, right: Qt.Key_Right,
+                       pageUp: Qt.Key_Up, pageDown: Qt.Key_Down, accept: Qt.Key_Return,
+                       back: Qt.Key_Escape, top: Qt.Key_R, west: Qt.Key_R })[name]
+        if (key !== undefined) keyItem.handleKey({ key, modifiers: 0, text: "", accepted: false })
+    }
+
     function applyWallpaper() {
         root.closeRequested()
     }
@@ -272,7 +280,9 @@ Item {
                         anchors.fill: parent
                         focus: root.shown
 
-                        Keys.onPressed: event => {
+                        Keys.onPressed: event => handleKey(event)
+
+                        function handleKey(event) {
                             switch (event.key) {
                                 case Qt.Key_Left:   root.navLeft();    break
                                 case Qt.Key_Right:  root.navRight();   break
