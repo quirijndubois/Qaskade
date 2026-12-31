@@ -31,7 +31,7 @@ Every palette change automatically updates:
 | **Firefox** | pywalfox (if installed) | Live |
 | **Hyprland borders** | `hyprctl eval` | Live |
 | **GTK 3** | Generated theme `Qaskade-A` / `Qaskade-B` built on adw-gtk3 | Live - each sync switches to the other name, which makes GTK 3 reload |
-| **GTK 4 / libadwaita** | `~/.config/gtk-4.0/gtk.css` + gsettings `color-scheme` and `accent-color` | Light/dark and accent live; full palette for apps started afterwards (libadwaita only reads custom colors at startup) |
+| **GTK 4 / libadwaita** | `~/.config/gtk-4.0/gtk.css` + gsettings `color-scheme` and `accent-color` | Light/dark and accent live; full palette for apps started afterwards (libadwaita only reads custom colors at startup). Nautilus lingers for a few seconds after its last window closes, so a windowless Nautilus is quit (`nautilus -q`) to make its next window start fresh |
 | **Qt / KDE apps** | `kdeglobals` color groups + Breeze style, then a `KGlobalSettings` D-Bus notification | Live (needs `plasma-integration`, `breeze` and `kconfig`; `QT_QPA_PLATFORMTHEME=kde` is set in `hypr/conf/env.lua`) |
 | **Electron, Chromium, portals** | gsettings `color-scheme` | Light/dark live |
 

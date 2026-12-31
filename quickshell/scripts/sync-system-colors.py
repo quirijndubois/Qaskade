@@ -9,13 +9,15 @@ What updates live, in running apps:
                 every change is a theme switch, which GTK 3 reloads instantly.
   * GTK 4     - light/dark and accent color (via gsettings). libadwaita only
                 reads custom colors at startup, so the full palette applies to
-                GTK 4 apps launched afterwards.
+                GTK 4 apps launched afterwards. A windowless Nautilus is
+                quit so its next window starts with the new palette.
   * Qt / KDE  - full palette, through the KDE platform theme
                 (QT_QPA_PLATFORMTHEME=kde) and a KGlobalSettings notification.
   * Portals   - color-scheme, so Electron/Chromium/Firefox follow light/dark.
 """
 
 import colorsys
+import json
 import os
 import shutil
 import subprocess
@@ -199,6 +201,21 @@ def sync_gtk(p, dark):
         run("pkill", "-HUP", "-x", "xsettingsd")
 
 
+def quit_idle_nautilus():
+    """Nautilus keeps running for a while after its last window closes, and a
+    new window reuses that process with the old palette. Quit it when it has
+    no windows; open windows keep their colors until Nautilus restarts."""
+    if subprocess.run(["pgrep", "-x", "nautilus"], stdout=subprocess.DEVNULL).returncode != 0:
+        return
+    try:
+        clients = json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True,
+                                            text=True).stdout)
+    except (OSError, ValueError):
+        return
+    if not any(c.get("class") == "org.gnome.Nautilus" for c in clients):
+        run("nautilus", "-q")
+
+
 def sync_qt(p, dark):
     on_accent = p["base"] if dark else "#ffffff"
     alt = mix(p["base"], p["text"], 0.04)
@@ -308,6 +325,7 @@ def main():
     p = dict(zip(keys, sys.argv[1:]))
     dark = luminance(p["base"]) < 128
     sync_gtk(p, dark)
+    quit_idle_nautilus()
     sync_qt(p, dark)
 
 

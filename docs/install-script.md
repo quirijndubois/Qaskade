@@ -84,6 +84,7 @@ The `DEPS` array lists every dependency as `kind|probe|arch-package|level|purpos
 - `~/.config/quickshell/main-items` gets the default menu order (`appearance apps bluetooth wifi clipboard notifications emoji system power`).
 - `~/wallpapers/` is created.
 - If no `default` cursor theme exists (in `~/.icons`, `~/.local/share/icons` or `/usr/share/icons`), `~/.local/share/icons/default/index.theme` is written to inherit Adwaita. XWayland and some toolkits look the cursor up there rather than through `XCURSOR_THEME`.
+- If Nautilus is installed and no app is the default for folders (`inode/directory`), Nautilus is made the default, so `xdg-open` on a folder and "show in folder" from other apps open it.
 - If the GTK icon theme is still the stock `Adwaita` and Papirus is installed, it is set to `Papirus-Dark`.
 - If `kdeglobals` has no icon theme, it is set to `Papirus-Dark` (or `breeze`). Quickshell's app launcher and tray look icons up through the Qt icon theme.
 

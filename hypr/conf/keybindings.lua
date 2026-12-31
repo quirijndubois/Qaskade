@@ -1,7 +1,7 @@
 -- Start in $HOME: apps otherwise inherit Hyprland's working directory, which
 -- is wherever it was launched from (e.g. the repo, right after install.sh).
 local terminal = 'kitty --directory "$HOME"'
-local fileManager = 'kitty --directory "$HOME" -e yazi'
+local fileManager = "nautilus --new-window"
 local browser = "firefox"
 
 local mainMod = "ALT"

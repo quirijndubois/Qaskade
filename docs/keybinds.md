@@ -13,7 +13,7 @@ title: Keybinds
 | `Alt + Space` | Open app launcher |
 | `Alt + S` | Toggle settings overlay |
 | `Alt + D` | Toggle status bar visibility |
-| `Alt + E` | File manager (dolphin) |
+| `Alt + E` | File manager (nautilus) |
 | `Alt + T` | Browser (firefox) |
 
 ## Window Management

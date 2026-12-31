@@ -32,7 +32,7 @@ Three variables at the top control which apps keybinds launch:
 
 ```lua
 local terminal    = 'kitty --directory "$HOME"'
-local fileManager = 'kitty --directory "$HOME" -e yazi'
+local fileManager = "nautilus --new-window"
 local browser     = "firefox"
 ```
 

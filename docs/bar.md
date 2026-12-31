@@ -31,7 +31,7 @@ The center notch also shows incoming notifications and a "Copied" confirmation f
 
 The center notch grows into whatever needs attention, Dynamic Island style:
 
-- **Volume / brightness** - widens into a level bar for 1.5 seconds
+- **Volume / brightness** - widens into a level bar for 1.5 seconds; a volume change also plays a short blip (`pw-play` with the freedesktop `audio-volume-change` sound) at the new level, except while muted or when the default output switches
 - **Notifications** - grows into a two-line banner with the app and summary
 - **Clipboard** - shows a short "Copied" confirmation
 - **Settings** (`Alt + S`, `Alt + Space`, …) - expands into the full settings panel
